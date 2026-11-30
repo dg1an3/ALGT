@@ -1889,6 +1889,158 @@ Run PROCEDURE
 
 % *T parameters are aliases; *KEY/*GROUP/*?/? params; OMITTED; DISPOSE;
 % a parameter or local shadows a global of the same name
+%------------------------------------------------------------
+% Records, LIKE, CLEAR, nulls, routine scope, native methods
+%------------------------------------------------------------
+
+records_src("  MEMBER()
+Item FILE,DRIVER('MEMORY'),PRE(ITM)
+By_ID KEY(ITM:ID),PRIMARY
+Record RECORD,PRE()
+ID LONG
+Name CSTRING(21)
+Stamp GROUP,PRE()
+S_Date DATE
+S_Time TIME
+  END
+Ref_ID LONG
+  END
+  END
+Counter CLASS,TYPE
+  END
+Tally Counter
+  MAP
+    Rec(LONG N),LONG
+    Callee(*STRING R:Rec),LONG
+    Scope(LONG N),LONG
+    Other(),LONG
+    Nulls(LONG N),LONG
+  END
+Rec PROCEDURE(LONG N)
+Copy LIKE(ITM:Record)
+Copy2 LIKE(ITM:Record),PRE(C2)
+Grp GROUP
+Num LONG
+Txt STRING(10)
+  END
+Q QUEUE
+QV LONG
+  END
+  CODE
+  ITM:ID = 7
+  ITM:Name = 'abc'
+  ITM:S_Date = 5
+  Copy = ITM:Record
+  case N
+  of 1
+    clear(ITM:Record)
+    ITM:Record = Copy
+    return(ITM:ID)
+  of 2
+    ITM:Name = 'xyz'
+    return(choose(Copy <> ITM:Record, 1, 0))
+  of 3
+    Copy2 = ITM:Record
+    return(C2:ID + C2:S_Date + Copy:ID + Copy.S_Date)
+  of 4
+    return(Callee(Copy) * 1000 + Copy:ID)
+  of 5
+    clear(ITM:Name)
+    clear(ITM:S_Date)
+    Grp.Num = 3
+    Grp.Txt = 'x'
+    clear(Grp)
+    Q.QV = 9
+    clear(Q)
+    if ITM:Name = '' and ITM:S_Date = 0 and ITM:ID = 7 and Grp.Num = 0 and Grp.Txt = '' and Q.QV = 0 then return(1).
+    return(0)
+  of 6
+    clear(Item)
+    return(ITM:ID)
+  .
+  return(-1)
+Callee PROCEDURE(*STRING R:Rec)
+Loc LIKE(ITM:Record)
+  CODE
+  Loc = R:Rec
+  Loc:ID += 100
+  R:Rec = Loc
+  return(Loc:ID)
+Scope PROCEDURE(LONG N)
+Kept LONG(5)
+  CODE
+  do Finish
+  return(N + Kept)
+Finish ROUTINE
+  DATA
+Kept LONG(40)
+  CODE
+  N += Kept
+Other PROCEDURE
+  CODE
+  do Finish
+  return(-1)
+Finish ROUTINE
+  return(2)
+Nulls PROCEDURE(LONG N)
+  CODE
+  setnull(ITM:Ref_ID)
+  setnull(Item, ITM:Stamp)
+  ITM:Ref_ID = 4
+  case N
+  of 1
+    return(null(ITM:Ref_ID) + null(ITM:S_Date) * 10 + null(Item, ITM:S_Time) * 100 + null(ITM:Name) * 1000)
+  of 2
+    setnonull(ITM:Stamp)
+    return(null(ITM:S_Date) + null(ITM:Ref_ID) * 10)
+  .
+  return(Tally.Bump(5) + Tally.Bump(5))
+").
+
+:- multifile simulator:native_method/6.
+simulator:native_method('Counter', 'Bump', [A], S0, S, R) :-
+    simulator:eval_expr_st(A, S0, S1, V),
+    simulator_state:get_vars(S1, Vars),
+    ( memberchk(var('BumpTotal', T0), Vars) -> true ; T0 = 0 ),
+    R is T0 + V,
+    simulator_state:set_var('BumpTotal', R, S1, S).
+
+test_records_like_clear_nulls :-
+    format("~nRecords, LIKE, CLEAR, nulls, routine scope, native methods:~n"),
+    records_src(Src),
+    init_session(Src, S0),
+    call_procedure(S0, 'Rec', [1], R1, _), check('PRE:Record = Copy restores the record', R1, 7),
+    call_procedure(S0, 'Rec', [2], R2, _), check('a LIKE group compares with the record by value', R2, 1),
+    call_procedure(S0, 'Rec', [3], R3, _), check('LIKE(PRE:Record) fields as Pre:F, Name:F, Name.F', R3, 24),
+    call_procedure(S0, 'Rec', [4], R4, _), check('a group passed as *STRING is copied back', R4, 107107),
+    call_procedure(S0, 'Rec', [5], R5, _), check('CLEAR of a field, a GROUP and a QUEUE buffer', R5, 1),
+    exec_procedure("  MEMBER()\n  MAP\n    Run(),LONG\n  END\nRun PROCEDURE\nS STRING(10)\nC CSTRING(10)\n  CODE\n  S = 'ab'\n  C = 'ab  '\n  return(choose(S = 'ab' and C = S and '' = '  ' and 'ab' <> 'abc' and 2 = 2.0, 1, 0))\n",
+                   'Run', [], RS),
+    check('strings compare by text, trailing spaces ignored; 2 = 2.0', RS, 1),
+    call_procedure(S0, 'Rec', [6], R6, _), check('CLEAR(File) clears its record buffer', R6, 0),
+    call_procedure(S0, 'Scope', [1], R7, _), check('routine DATA local hides the procedure variable', R7, 46),
+    call_procedure(S0, 'Other', [], R8, _), check('same-named routines stay with their procedure', R8, 2),
+    call_procedure(S0, 'Nulls', [1], R9, _), check('SETNULL of a field and of a GROUP; assigning keeps the flag', R9, 111),
+    call_procedure(S0, 'Nulls', [2], R10, _), check('SETNONULL of a GROUP', R10, 10),
+    call_procedure(S0, 'Nulls', [3], R11, _), check('native_method hook implements a class method', R11, 15).
+
+test_statement_failure_is_an_error :-
+    format("~nA failing statement raises an error and is not re-run:~n"),
+    Src = "  MEMBER()\n  MAP\n    Run(),LONG\n  END\nRun PROCEDURE\nN LONG\n  CODE\n  loop i# = 1 to 3\n    N += 1\n  .\n  N = NoSuchVariable + 1\n  return(N)\n",
+    catch(( exec_procedure(Src, 'Run', [], R) -> Outcome = returned(R) ; Outcome = failed ),
+          error(E, _), Outcome = error(E)),
+    check('an undefined variable stops the procedure with statement_failed(assign(N))',
+          Outcome, error(statement_failed(assign('N')))).
+
+test_short_circuit_null_equates :-
+    format("~nShort-circuit AND/OR, NULL, whole-name equates:~n"),
+    Src = "  MEMBER()\nMgr CLASS,TYPE\nOperation LONG\n  END\nPre FILE,DRIVER('DOS'),PRE(OPT)\nRecord RECORD\nID LONG\n  END\n  END\nOPT:ITM:LOG EQUATE(2927)\nCalls LONG(0)\n  MAP\n    Run(LONG which),LONG\n  END\nLocate PROCEDURE()\n  CODE\n  return(NULL)\nBump PROCEDURE()\n  CODE\n  Calls += 1\n  return(1)\nRun PROCEDURE(LONG which)\nAct &Mgr\n  CODE\n  case which\n  of 1\n    Act &= Locate()\n    if Act &= NULL then return(1).\n    return(0)\n  of 2\n    Act &= Locate()\n    if band(which, 4) and Act.Operation = 1\n      return(5)\n    .\n    return(2)\n  of 3\n    if 0 and Bump() then Calls += 10.\n    if 1 or Bump() then Calls += 100.\n    return(Calls)\n  of 4\n    return(OPT:ITM:LOG)\n  .\n  return(-1)\n",
+    init_session(Src, S0),
+    call_procedure(S0, 'Run', [1], R1, _), check('a procedure can return NULL', R1, 1),
+    call_procedure(S0, 'Run', [2], R2, _), check('false AND skips a member access through a NULL reference', R2, 2),
+    call_procedure(S0, 'Run', [3], R3, _), check('false AND / true OR do not call the right operand', R3, 100),
+    call_procedure(S0, 'Run', [4], R4, _), check('OPT:ITM:LOG equate wins over file prefix OPT', R4, 2927).
+
 test_byref_params :-
     format("~nBy-reference parameters, OMITTED, DISPOSE, shadowing:~n"),
     Src = "  MEMBER()\nRec FILE,DRIVER('DOS'),PRE(REC)\nBy_ID KEY(REC:ID),PRIMARY\nRecord RECORD\nID LONG\nVal LONG\n  END\n  END\nG LONG(5)\nCls CLASS,TYPE\nInit PROCEDURE(LONG n)\n  END\n  MAP\n    Run(LONG which),LONG\n  END\nInc PROCEDURE(*LONG X)\n  CODE\n  X += 1\nFind PROCEDURE(*FILE F, *KEY K, *GROUP R, *? Fld, ? Target, <*? Fld2>, <? Target2>)\n  CODE\n  clear(F)\n  Fld = Target\n  if ~omitted(FLD2)\n    fld2 = Target2\n  .\n  get(F, K)\n  if errorcode()\n    clear(R)\n    return(FALSE)\n  .\n  return(TRUE)\nShadow PROCEDURE(LONG G)\nN LONG\n  CODE\n  G = 99\n  return(G)\nOmit PROCEDURE(<LONG a>, <LONG b>)\n  CODE\n  return(omitted(a) * 10 + omitted(b))\nCls.Init PROCEDURE(LONG n)\n  CODE\nRun PROCEDURE(LONG which)\nL LONG(1)\no &Cls\n  CODE\n  open(Rec)\n  REC:ID = 1\n  REC:Val = 10\n  add(Rec)\n  REC:ID = 2\n  REC:Val = 20\n  add(Rec)\n  case which\n  of 1\n    Inc(L)\n    Inc(L)\n    Inc(REC:Val)\n    return(L * 100 + REC:Val)\n  of 2\n    clear(REC:Record)\n    x# = Find(Rec, REC:By_ID, REC:Record, REC:ID, 2)\n    return(x# * 100 + REC:Val)\n  of 3\n    x# = Find(Rec, REC:By_ID, REC:Record, REC:ID, 7)\n    return(x# * 100 + REC:Val)\n  of 4\n    y# = Shadow(1)\n    return(y# * 100 + G)\n  of 5\n    return(Omit(1) * 100 + Omit(, 2))\n  of 6\n    o &= new(Cls)\n    dispose(o)\n    if o &= NULL then return(1).\n    return(0)\n  of 7\n    Inc(5)\n    return(G)\n  .\n  return(0)\n",
@@ -2196,6 +2348,9 @@ main :-
     run_test(test_parse_coverage),
     run_test(test_fidelity_stubs),
     run_test(test_fidelity_any_directory),
+    run_test(test_short_circuit_null_equates),
+    run_test(test_statement_failure_is_an_error),
+    run_test(test_records_like_clear_nulls),
     % Summary
     test_count(Total),
     pass_count(Pass),

@@ -38,6 +38,7 @@ collect_participants(Procedures, Participants) :-
 
 proc_name(procedure(Name, _, _, _, _), Name).
 proc_name(routine(Name, _), Name).
+proc_name(routine(Name, _, _), Name).
 
 %------------------------------------------------------------
 % Generate the full Mermaid diagram
@@ -65,6 +66,8 @@ participant_line(Name, Line) :-
 procedure_interactions(procedure(Name, _Params, _RetType, _Locals, Body), Lines) :-
     stmts_to_lines(Name, Body, Lines).
 procedure_interactions(routine(Name, Body), Lines) :-
+    stmts_to_lines(Name, Body, Lines).
+procedure_interactions(routine(Name, _Locals, Body), Lines) :-
     stmts_to_lines(Name, Body, Lines).
 
 %------------------------------------------------------------

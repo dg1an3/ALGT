@@ -803,11 +803,12 @@ procedure(procedure(Name, Params, RetType, Locals, Body)) -->
 proc_def_params(Params) --> "(", ws, proc_param_list(Params), ws, ")".
 proc_def_params([]) --> [].
 
-routine(routine(Name, Body)) -->
+% routine(Name, Body), or routine(Name, Locals, Body) with a DATA section
+routine(R) -->
     ident(Name), ws, kw("ROUTINE"), ws,
-    % Optional DATA section with local declarations
-    ( kw("DATA"), ws, local_vars(_), ws, kw("CODE"), ws ; [] ),
-    statements(Body).
+    ( kw("DATA"), ws, local_vars(Locals), ws, kw("CODE"), ws ; { Locals = [] } ),
+    statements(Body),
+    { Locals == [] -> R = routine(Name, Body) ; R = routine(Name, Locals, Body) }.
 
 return_type(RetType) --> ",", ws, type(RetType), ws.
 return_type(void) --> [].

@@ -68,6 +68,10 @@
 
     % Prefixed name parsing
     parse_prefixed_name/3,
+    field_index/3,
+    record_values/2,
+    ci_var/3,
+    bind_raw/4,
 
     % List utilities
     replace_nth0/4
@@ -145,6 +149,10 @@ get_var(Name, State, Value) :-
     implicit_long_name(Name), !,
     get_vars(State, Vars),
     ( memberchk(var(Name, V0), Vars) -> Value = V0 ; Value = 0 ).
+% A variable or equate declared with the whole name (OPT:ITM:LOG) is that
+% name, even when its prefix (OPT) belongs to a file
+get_var(Name, State, Value) :-
+    atom(Name), get_vars(State, Vars), memberchk(var(Name, Value), Vars), !.
 get_var(Name, State, Value) :-
     ( parse_prefixed_name(Name, Prefix, FieldName),
       get_prefixed_var(Prefix, FieldName, State, Value)
@@ -172,6 +180,15 @@ set_var(Name, Value, StateIn, StateOut) :-
     StateIn = state(Vars, Procs, Out, Files, Err, Classes, Self, UI, Cont),
     ( selectchk(var(Name, _), Vars, RestVars) -> true ; RestVars = Vars ),
     StateOut = state([var(Name, Long)|RestVars], Procs, Out, Files, Err, Classes, Self, UI, Cont).
+% Assigning a record or group to a group (Copy = PRE:Record, where Copy is
+% LIKE(PRE:Record)) copies the field values and keeps the group's layout
+set_var(Name, Value, StateIn, StateOut) :-
+    atom(Name), get_vars(StateIn, Vars),
+    (   memberchk(var(Name, group_val(P, F, Old)), Vars) -> N = Name
+    ;   ci_var(Name, Vars, var(N, group_val(P, F, Old)))
+    ),
+    record_values(Value, Vs), same_length(Old, Vs), !,
+    bind_raw(N, group_val(P, F, Vs), StateIn, StateOut).
 set_var(Name, Value, StateIn, StateOut) :-
     ( parse_prefixed_name(Name, Prefix, FieldName),
       set_prefixed_var(Prefix, FieldName, Value, StateIn, StateOut)
@@ -196,10 +213,22 @@ alias_of(Name, Vars, Target) :-
 same_name(A, A) :- !.
 same_name(A, B) :- atom(A), atom(B), upcase_atom(A, U), upcase_atom(B, U).
 
+% Bind Name exactly (no prefix, alias or case-insensitive resolution)
+bind_raw(Name, Value, state(Vars, Procs, Out, Files, Err, Classes, Self, UI, Cont),
+         state([var(Name, Value)|Rest], Procs, Out, Files, Err, Classes, Self, UI, Cont)) :-
+    ( select(var(Name, _), Vars, Rest) -> true ; Rest = Vars ).
+
+% ci_var(+Name, +Vars, -var(N, V)): a variable whose name matches Name
+% ignoring case
+ci_var(Name, Vars, var(N, V)) :-
+    atom(Name), upcase_atom(Name, U),
+    member(var(N, V), Vars), atom(N), upcase_atom(N, U), !.
+
 implicit_long_name(Name) :- atom(Name), sub_atom(Name, _, 1, 0, '#').
 
 implicit_equate('TRUE', 1).
 implicit_equate('FALSE', 0).
+implicit_equate('NULL', null).      % the null reference, as stored by Ref &= NULL
 
 %% declare_type(+Name, +TypeTerm, +StateIn, -StateOut)
 %  Values later assigned to Name are converted to this type.
@@ -252,13 +281,15 @@ set_prefixed_var(Prefix, FieldName, Value, StateIn, StateOut) :-
     ( find_file_by_prefix(Prefix, StateIn, FileState) ->
         FileState = file_state(FileName, _, _, _, _, _, _, _),
         ( same_name(FieldName, 'Record')
-        -> StateOut = StateIn
+        -> set_record(Value, FileState, NewFileState),
+           set_file_state(FileName, NewFileState, StateIn, StateOut)
         ;  set_buffer_field(FieldName, Value, FileState, NewFileState),
            set_file_state(FileName, NewFileState, StateIn, StateOut)
         )
     ; get_file_state(Prefix, StateIn, FileState) ->
         ( same_name(FieldName, 'Record')
-        -> StateOut = StateIn
+        -> set_record(Value, FileState, NewFileState),
+           set_file_state(Prefix, NewFileState, StateIn, StateOut)
         ;  set_buffer_field(FieldName, Value, FileState, NewFileState),
            set_file_state(Prefix, NewFileState, StateIn, StateOut)
         )
@@ -271,35 +302,50 @@ set_prefixed_var(Prefix, FieldName, Value, StateIn, StateOut) :-
     ; set_group_field_by_prefix(Prefix, FieldName, Value, StateIn, StateOut)
     ).
 
-% Qualifier is a group's PRE, or its name (G.Field; G:Field when it has no PRE)
-find_group(Qualifier, Vars, Name, Prefix, Fields, Values) :-
-    (   memberchk(var(group_prefix(Qualifier), Name), Vars)
-    ;   Name = Qualifier
-    ),
-    memberchk(var(Name, group_val(Prefix, Fields, Values)), Vars).
+% PRE:Record = Value copies a whole record (a buffer, or a group LIKE it)
+% into the record buffer. A value of another shape cannot be laid out over
+% the fields, so it is reported and the buffer is left as it was.
+set_record(Value, file_state(N, P, K, F, R, Buf0, Pos, O), file_state(N, P, K, F, R, Buf, Pos, O)) :-
+    (   record_values(Value, Vs), same_length(Vs, Buf0)
+    ->  Buf = Vs
+    ;   format(user_error, "Warning: cannot assign ~q to the record of ~w~n", [Value, N]),
+        Buf = Buf0
+    ).
 
-% Group field access
+% Group field access by prefix, or by the group's own label when it has no
+% PRE (ResultsG.Version, Copy:SIT_ID). Names are case-insensitive.
 get_group_field(Prefix, FieldName, State, Value) :-
     get_vars(State, Vars),
-    find_group(Prefix, Vars, _, _, Fields, Values),
+    group_by_prefix(Prefix, Vars, _, group_val(_, Fields, Values)),
     nth1_field_index(FieldName, Fields, Idx),
     nth1(Idx, Values, Value).
 
 set_group_field_by_prefix(Prefix, FieldName, Value, StateIn, StateOut) :-
     get_vars(StateIn, Vars),
-    find_group(Prefix, Vars, GroupName, GroupPrefix, Fields, Values),
+    group_by_prefix(Prefix, Vars, GroupName, group_val(P, Fields, Values)),
     nth1_field_index(FieldName, Fields, Idx),
     nth1(Idx, Fields, field(_, Type, Size)),
     coerce(Type, Size, Value, Stored),
     replace_nth1(Idx, Values, Stored, NewValues),
-    set_var(GroupName, group_val(GroupPrefix, Fields, NewValues), StateIn, StateOut).
+    bind_raw(GroupName, group_val(P, Fields, NewValues), StateIn, StateOut).
+
+group_by_prefix(Prefix, Vars, GroupName, G) :-
+    (   memberchk(var(group_prefix(Prefix), GroupName), Vars)
+    ;   upcase_atom(Prefix, U),
+        member(var(group_prefix(P), GroupName), Vars), atom(P), upcase_atom(P, U)
+    ;   GroupName = Prefix
+    ;   ci_var(Prefix, Vars, var(GroupName, group_val(_, _, _)))
+    ),
+    memberchk(var(GroupName, G), Vars), G = group_val(_, _, _), !.
 
 nth1_field_index(FieldName, Fields, Idx) :-
-    nth1_field_index_(FieldName, Fields, 1, Idx).
-nth1_field_index_(FieldName, [field(FieldName, _, _)|_], N, N) :- !.
-nth1_field_index_(FieldName, [_|Rest], N, Idx) :-
-    N1 is N + 1,
-    nth1_field_index_(FieldName, Rest, N1, Idx).
+    field_index(FieldName, Fields, Idx0),
+    Idx is Idx0 + 1.
+
+%% record_values(+Value, -Values): the field values of a whole record or
+%% group (a buffer list or a group_val), for copying and comparing records.
+record_values(group_val(_, _, Vs), Vs) :- !.
+record_values(Vs, Vs) :- is_list(Vs).
 
 replace_nth1(1, [_|Rest], Value, [Value|Rest]) :- !.
 replace_nth1(N, [H|T], Value, [H|NewT]) :-

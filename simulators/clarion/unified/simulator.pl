@@ -20,6 +20,8 @@
     run_ast_traced/2,       % run_ast_traced(+AST, -Trace)
     exec_statements/4,
     exec_call/5,
+    eval_expr_st/4,         % eval_expr_st(+Expr, +S0, -S, -Value)
+    native_method/6,        % hook, see exec_method_call/6
     init_map_protos/3,      % init_map_protos(+MapDecls, +StateIn, -StateOut)
     init_procedures/3,      % init_procedures(+Procs, +StateIn, -StateOut)
     init_globals/3,          % init_globals(+GlobalDecls, +StateIn, -StateOut)
@@ -127,6 +129,9 @@ init_procedures([Proc|Procs], state(Vars, ExistingProcs, Out, Files, Err, Classe
     init_procedures(Procs, state(Vars, [Proc|ExistingProcs], Out, Files, Err, Classes, Self, UI, Cont), FinalState).
 
 init_globals([], State, State).
+init_globals([var(Name, like(Ref, Pre), _)|Rest], StateIn, StateOut) :- !,
+    init_like(Name, Ref, Pre, StateIn, State1),
+    init_globals(Rest, State1, StateOut).
 init_globals([var(Name, Type, init(InitVal))|Rest], StateIn, StateOut) :-
     InitVal \= none, !,
     declare_type(Name, Type, StateIn, State0),
@@ -201,6 +206,35 @@ init_group(Name, Prefix, Fields, StateIn, StateOut) :-
     ;   StateOut = State1
     ).
 
+%% init_like(+Name, +Ref, +Pre, +S0, -S)
+% Name LIKE(Ref)[,PRE(Pre)]. LIKE(PRE:Record) or LIKE(Group) makes a group
+% with the same fields, reachable as Pre:Field, Name:Field and Name.Field.
+% LIKE(PRE:Field) takes the field's type. Anything else starts at 0.
+init_like(Name, Ref, Pre, S0, S) :-
+    like_fields(Ref, S0, Fields), !,
+    create_group_value(Fields, Values),
+    ( Pre == none -> P = '' ; P = Pre ),
+    bind_raw(Name, group_val(P, Fields, Values), S0, S1),
+    ( P \== '' -> bind_raw(group_prefix(P), Name, S1, S) ; S = S1 ).
+init_like(Name, Ref, _, S0, S) :-
+    ( like_field_type(Ref, S0, Type, Size) -> once(default_value(Type, Size, V)) ; V = 0 ),
+    bind_raw(Name, V, S0, S).
+
+like_fields(Ref, S, Fields) :-
+    parse_prefixed_name(Ref, Prefix, F), same_name(F, 'Record'),
+    find_file_by_prefix(Prefix, S, file_state(_, _, _, Fields, _, _, _, _)), !.
+like_fields(Ref, S, Fields) :-
+    get_vars(S, Vars),
+    ( memberchk(var(Ref, group_val(_, Fields, _)), Vars) -> true
+    ; ci_var(Ref, Vars, var(_, group_val(_, Fields, _)))
+    ).
+
+like_field_type(Ref, S, Type, Size) :-
+    parse_prefixed_name(Ref, Prefix, F),
+    find_file_by_prefix(Prefix, S, file_state(_, _, _, Fields, _, _, _, _)),
+    field_index(F, Fields, I),
+    nth0(I, Fields, field(_, Type, Size)).
+
 create_group_value([], []).
 create_group_value([field(_, Type, Size)|Rest], [Value|Values]) :-
     default_value(Type, Size, Value),
@@ -215,7 +249,9 @@ init_file(Name, Attrs, Contents, StateIn, StateOut) :-
     FileState = file_state(Name, Prefix, Keys, Fields, [], Buffer, -1, false),
     set_file_state(Name, FileState, StateIn, State1),
     ( member(name(FileName), Attrs) -> set_var(file_name(Name), FileName, State1, State2) ; State2 = State1 ),
-    set_var(file_driver(Name), Driver, State2, StateOut).
+    set_var(file_driver(Name), Driver, State2, State3),
+    ( memberchk(groups(Groups), Attrs) -> true ; Groups = [] ),
+    bind_raw(file_groups(Name), Groups, State3, StateOut).
 
 extract_keys([], []).
 extract_keys([key(KeyName, KeyFields, Attrs)|Rest],
@@ -233,13 +269,31 @@ extract_record_fields([_|Rest], Fields) :-
 % Statement Execution
 %------------------------------------------------------------
 
+%% A Clarion statement either completes or raises a runtime error; it never
+%% "fails" and is never re-run. So each statement commits to its first
+%% solution, and a statement that fails (an undefined variable, an unknown
+%% field, ...) throws error(statement_failed(Summary), Stmt) instead of
+%% backtracking into earlier statements' choice points, which re-ran them,
+%% sometimes exponentially.
 exec_statements([], State, State, normal).
 exec_statements([Stmt|Stmts], StateIn, StateOut, Control) :-
-    exec_statement(Stmt, StateIn, State1, StmtControl),
+    (   exec_statement(Stmt, StateIn, State1, StmtControl)
+    ->  true
+    ;   statement_summary(Stmt, Summary),
+        throw(error(statement_failed(Summary), Stmt))
+    ),
     ( StmtControl = normal
     -> exec_statements(Stmts, State1, StateOut, Control)
     ;  StateOut = State1, Control = StmtControl
     ).
+
+% assign('X', ...) -> assign('X'); if(...) -> if/4
+statement_summary(Stmt, Summary) :-
+    compound(Stmt), !,
+    Stmt =.. [F|Args],
+    ( Args = [A|_], atomic(A) -> Summary =.. [F, A]
+    ; length(Args, N), Summary = F/N ).
+statement_summary(Stmt, Stmt).
 
 %------------------------------------------------------------
 % Statement Handlers
@@ -521,8 +575,11 @@ exec_statement(Stmt, State, State, normal) :-
 %  Calls inside an expression run left to right and keep their side effects.
 eval_full_expr(binop(Op, Left, Right), StateIn, StateOut, Result) :- !,
     eval_full_expr(Left, StateIn, State1, LVal),
-    eval_full_expr(Right, State1, StateOut, RVal),
-    eval_binop(Op, LVal, RVal, Result).
+    (   short_circuit(Op, LVal, Result)
+    ->  StateOut = State1
+    ;   eval_full_expr(Right, State1, StateOut, RVal),
+        eval_binop(Op, LVal, RVal, Result)
+    ).
 eval_full_expr(call(Name, Args), StateIn, StateOut, Result) :- !,
     exec_call(Name, Args, StateIn, StateOut, Result).
 eval_full_expr(method_call(ObjName, MethodName, Args), StateIn, StateOut, Result) :- !,
@@ -573,6 +630,11 @@ eval_full_expr(array_field_access(ArrayName, IndexExpr, Field), StateIn, State, 
     ).
 eval_full_expr(Expr, State, State, Value) :-
     eval_expr(Expr, State, Value).
+
+%% eval_expr_st(+Expr, +StateIn, -StateOut, -Value)
+%  Exported for native_method/6: evaluates one argument, threading state.
+eval_expr_st(Expr, S0, S, Value) :-
+    eval_full_expr(Expr, S0, S, Value).
 
 %------------------------------------------------------------
 % ELSIF Handling
@@ -697,10 +759,25 @@ exec_case_traced(Value, [case_of(CaseVal, Stmts)|Rest], ElseStmts, StateIn, Stat
 % Routine Execution
 %------------------------------------------------------------
 
+% A routine's DATA locals are created when it starts and removed when it
+% ends; a procedure variable of the same name is hidden meanwhile and keeps
+% its value.
 exec_routine(Name, StateIn, StateOut, Control) :-
-    get_routine(Name, StateIn, routine(Name, Body)),
-    exec_statements(Body, StateIn, StateOut, RoutineControl),
+    get_routine(Name, StateIn, routine(Name, Locals, Body)),
+    local_names(Locals, LocalNames),
+    get_vars(StateIn, Vars0),
+    findall(N-V, ( member(N, LocalNames), memberchk(var(N, V), Vars0) ), Saved),
+    init_locals(Locals, StateIn, State1),
+    exec_statements(Body, State1, State2, RoutineControl),
+    restore_routine_locals(LocalNames, Saved, State2, StateOut),
     ( RoutineControl = exit -> Control = normal ; Control = RoutineControl ).
+
+restore_routine_locals([], _, State, State).
+restore_routine_locals([N|Ns], Saved, S0, S) :-
+    S0 = state(Vars, Procs, Out, Files, Err, Classes, Self, UI, Cont),
+    exclude([var(M, _)]>>(M == N), Vars, Rest),
+    ( memberchk(N-V, Saved) -> Vars1 = [var(N, V)|Rest] ; Vars1 = Rest ),
+    restore_routine_locals(Ns, Saved, state(Vars1, Procs, Out, Files, Err, Classes, Self, UI, Cont), S).
 
 %------------------------------------------------------------
 % ACCEPT Loop Execution (event-driven)
@@ -1154,6 +1231,9 @@ ref_target_value(expr(Expr), StateIn, StateOut, Value) :-
     eval_full_expr(Expr, StateIn, StateOut, Value).
 
 init_locals([], State, State).
+init_locals([local_var(Name, like(Ref, Pre), _)|Rest], StateIn, StateOut) :- !,
+    init_like(Name, Ref, Pre, StateIn, State1),
+    init_locals(Rest, State1, StateOut).
 init_locals([var(Name, Type, SizeSpec)|Rest], StateIn, StateOut) :-
     default_value(Type, SizeSpec, Default),
     set_var(Name, Default, StateIn, State1),
@@ -1183,6 +1263,19 @@ init_locals([window(_, _, _)|Rest], StateIn, StateOut) :-
 % Method Call Execution
 %------------------------------------------------------------
 
+%% native_method(+Class, +Method, +Args, +S0, -S, -Result)
+% Hook for a program that embeds the simulator: implement a class's methods
+% in Prolog, as a MODULE procedure is implemented outside the source. It is
+% tried before the class's Clarion methods and receives the unevaluated
+% argument expressions (eval_expr_st/4 evaluates one, threading state), so
+% it can tell overloads apart and write back through *GROUP, *QUEUE, *FILE
+% and *KEY arguments. Class and Method are spelled as in the source.
+:- multifile native_method/6.
+:- dynamic native_method/6.
+
+exec_method_call(ObjName, MethodName, Args, StateIn, StateOut, Result) :-
+    get_var(ObjName, StateIn, instance(ClassName, _)),
+    native_method(ClassName, MethodName, Args, StateIn, StateOut, Result), !.
 exec_method_call(ObjName, MethodName, Args, StateIn, StateOut, Result) :-
     get_var(ObjName, StateIn, Instance),
     Instance = instance(ClassName, _),

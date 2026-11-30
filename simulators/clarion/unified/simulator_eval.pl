@@ -9,6 +9,7 @@
 :- module(simulator_eval, [
     eval_expr/3,
     eval_binop/4,
+    short_circuit/3,
     is_truthy/1,
     to_string/2,
     text_slice/4,
@@ -50,8 +51,11 @@ eval_expr(var(Name), State, Value) :-
 % Binary operations
 eval_expr(binop(Op, Left, Right), State, Result) :-
     eval_expr(Left, State, LVal),
-    eval_expr(Right, State, RVal),
-    eval_binop(Op, LVal, RVal, Result).
+    (   short_circuit(Op, LVal, Result)
+    ->  true
+    ;   eval_expr(Right, State, RVal),
+        eval_binop(Op, LVal, RVal, Result)
+    ).
 
 % Logical NOT
 eval_expr(not(Expr), State, Result) :-
@@ -126,6 +130,13 @@ eval_binop('&', L, R, Result) :-
     string_concat(LS, RS, Result).
 
 % Comparison
+% A group (LIKE(PRE:Record)) compares by its field values with a record
+% buffer or another group.
+eval_binop(Op, L0, R0, Result) :-
+    memberchk(Op, ['=', '<>']),
+    ( L0 = group_val(_, _, _) ; R0 = group_val(_, _, _) ), !,
+    group_values(L0, L), group_values(R0, R),
+    eval_binop(Op, L, R, Result).
 eval_binop('=', L, R, Result) :- compare_values(O, L, R), ( O == (=) -> Result = 1 ; Result = 0 ).
 eval_binop('<>', L, R, Result) :- compare_values(O, L, R), ( O == (=) -> Result = 0 ; Result = 1 ).
 eval_binop('<', L, R, Result) :- compare_values(O, L, R), ( O == (<) -> Result = 1 ; Result = 0 ).
@@ -143,9 +154,19 @@ eval_binop('OR', L, R, Result) :-
 eval_binop(or, L, R, Result) :-
     ( (is_truthy(L) ; is_truthy(R)) -> Result = 1 ; Result = 0 ).
 
+%% short_circuit(+Op, +LeftValue, -Result)
+% Clarion evaluates the right operand of AND/OR only if it can affect the
+% result (Language Reference, "Logical Expressions"): a false left operand
+% decides AND, a true one decides OR. XOR always needs both.
+short_circuit(Op, L, 0) :- memberchk(Op, ['AND', and]), \+ is_truthy(L).
+short_circuit(Op, L, 1) :- memberchk(Op, ['OR', or]), is_truthy(L).
+
 %------------------------------------------------------------
 % Helper Predicates
 %------------------------------------------------------------
+
+group_values(group_val(_, _, Vs), Vs) :- !.
+group_values(V, V).
 
 is_truthy(N) :- number(N), !, N =\= 0.
 is_truthy(T) :- is_text(T), clip_text(T, C), C \== "".

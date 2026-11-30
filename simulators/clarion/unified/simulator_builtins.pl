@@ -507,15 +507,127 @@ builtin_call('CLOSE', [var(FileName)], StateIn, StateOut, none) :-
     ;  set_error(2, StateIn, StateOut)
     ).
 
-% CLEAR(record) - Clear record buffer to default values (dispatches to storage backend)
-builtin_call('CLEAR', [var(RecordRef)], StateIn, StateOut, none) :-
-    ( parse_prefixed_name(RecordRef, Prefix, 'Record')
-    -> find_file_by_prefix(Prefix, StateIn, FileState),
-       FileState = file_state(FileName, _, _, _, _, _, _, _),
-       get_file_driver(FileName, StateIn, Driver),
-       storage_clear(Driver, FileState, NewFileState),
-       set_file_state(FileName, NewFileState, StateIn, StateOut)
-    ;  StateOut = StateIn
+% CLEAR(label[, n]) - blank or zero a record, FILE or QUEUE buffer, GROUP,
+% file or group field, or variable. (n, which asks for the lowest or
+% highest possible values, is not modelled: the label is cleared.)
+builtin_call('CLEAR', [var(Ref)|_], StateIn, StateOut, none) :-
+    clear_label(Ref, StateIn, StateOut).
+
+% A variable or group declared with this whole name (Copy:Record LIKE(...))
+clear_label(Ref, S0, S) :-
+    get_vars(S0, Vars),
+    ( memberchk(var(Ref, V), Vars), N = Ref -> true ; ci_var(Ref, Vars, var(N, V)) ),
+    V \= alias(_), V \= instance(_, _), !,
+    cleared_value(V, V1),
+    bind_raw(N, V1, S0, S).
+% PRE:Record, or a FILE or QUEUE by name: its record buffer
+clear_label(Ref, S0, S) :-
+    (   parse_prefixed_name(Ref, Prefix, F), same_name(F, 'Record'),
+        find_file_by_prefix(Prefix, S0, FileState)
+    ;   get_file_state(Ref, S0, FileState)
+    ), !,
+    FileState = file_state(FileName, _, _, _, _, _, _, _),
+    get_file_driver(FileName, S0, Driver),
+    storage_clear(Driver, FileState, NewFileState),
+    set_file_state(FileName, NewFileState, S0, S).
+% PRE:Field of a file: the field's type decides blank or zero
+clear_label(Ref, S0, S) :-
+    parse_prefixed_name(Ref, Prefix, F),
+    find_file_by_prefix(Prefix, S0, file_state(_, _, _, Fields, _, _, _, _)),
+    field_index(F, Fields, I), !,
+    nth0(I, Fields, field(_, Type, Size)),
+    once(simulator_classes:default_value(Type, Size, V)),
+    set_var(Ref, V, S0, S).
+% Anything else readable (a group field, ...): blank or zero by its value
+clear_label(Ref, S0, S) :-
+    get_var(Ref, S0, V), !,
+    cleared_value(V, V1),
+    set_var(Ref, V1, S0, S).
+
+cleared_value(group_val(P, Fields, _), group_val(P, Fields, Vs)) :- !,
+    findall(D, ( member(field(_, T, Sz), Fields), once(simulator_classes:default_value(T, Sz, D)) ), Vs).
+cleared_value(V, 0) :- number(V), !.
+cleared_value(V, "") :- string(V), !.
+cleared_value(array(Es), array(Zs)) :- !, maplist(cleared_value, Es, Zs).
+cleared_value(V, "") :- atom(V), !.
+cleared_value(_, 0).
+
+% CHOOSE(expression, value, value[, value...]): with two values the
+% expression is a condition (true picks the first); with more it is a
+% 1-based index, and an index out of range picks the last value.
+builtin_call('CHOOSE', [E, A, B], S, S, R) :- !,
+    eval_expr(E, S, C),
+    ( is_truthy(C) -> eval_expr(A, S, R) ; eval_expr(B, S, R) ).
+builtin_call('CHOOSE', [E|Vs], S, S, R) :-
+    Vs = [_, _, _|_],
+    eval_expr(E, S, I0), I is integer(I0), length(Vs, N),
+    ( I >= 1, I =< N -> nth1(I, Vs, V) ; last(Vs, V) ),
+    eval_expr(V, S, R).
+
+%------------------------------------------------------------
+% NULL / SETNULL / SETNONULL
+%------------------------------------------------------------
+% "Support for null values in a FILE is entirely dependent upon the file
+% driver" (Language Reference, SETNULL). By default the null flags are kept
+% per file, beside the record buffer: assigning or copying the record does
+% not change them. A program embedding the simulator can model a particular
+% driver by defining these hooks for its DRIVER() name:
+%   driver_null_fields(+Driver, +File, +State, -FieldNames)
+%   driver_set_null_fields(+Driver, +File, +FieldNames, +S0, -S)
+% Field names are the declared names of the record's fields. A GROUP inside
+% the record stands for all of its fields, PRE:Record for every field.
+
+:- multifile driver_null_fields/4, driver_set_null_fields/5.
+:- dynamic driver_null_fields/4, driver_set_null_fields/5.
+
+builtin_call('SETNULL', Args, S0, S, none) :-
+    null_target(Args, S0, File, Fields), !,
+    file_nulls(File, S0, N0),
+    union(N0, Fields, N),
+    set_file_nulls(File, N, S0, S).
+builtin_call('SETNONULL', Args, S0, S, none) :-
+    null_target(Args, S0, File, Fields), !,
+    file_nulls(File, S0, N0),
+    subtract(N0, Fields, N),
+    set_file_nulls(File, N, S0, S).
+builtin_call('NULL', Args, S, S, R) :-
+    null_target(Args, S, File, Fields), !,
+    file_nulls(File, S, N),
+    ( Fields \== [], subtract(Fields, N, []) -> R = 1 ; R = 0 ).
+
+null_target([var(FieldRef)], S, File, Fields) :-
+    parse_prefixed_name(FieldRef, Prefix, F),
+    find_file_by_prefix(Prefix, S, FS),
+    FS = file_state(File, _, _, _, _, _, _, _),
+    record_field_names(F, FS, S, Fields).
+null_target([var(FileRef), var(FieldRef)], S, File, Fields) :-
+    get_file_state(FileRef, S, FS),
+    FS = file_state(File, _, _, _, _, _, _, _),
+    ( parse_prefixed_name(FieldRef, _, F) -> true ; F = FieldRef ),
+    record_field_names(F, FS, S, Fields).
+
+record_field_names(F, file_state(_, _, _, Fs, _, _, _, _), _, Names) :-
+    same_name(F, 'Record'), !,
+    findall(N, member(field(N, _, _), Fs), Names).
+record_field_names(F, file_state(_, _, _, Fs, _, _, _, _), _, [N]) :-
+    field_index(F, Fs, I), !,
+    nth0(I, Fs, field(N, _, _)).
+record_field_names(F, file_state(File, _, _, _, _, _, _, _), S, Names) :-
+    get_vars(S, Vars), memberchk(var(file_groups(File), Groups), Vars),
+    upcase_atom(F, U),
+    member(G-Names, Groups), upcase_atom(G, U), !.
+
+file_nulls(File, S, Ns) :-
+    get_file_driver(File, S, D),
+    (   driver_null_fields(D, File, S, Ns0) -> Ns = Ns0
+    ;   get_vars(S, Vars), memberchk(var(file_nulls(File), Ns0), Vars) -> Ns = Ns0
+    ;   Ns = []
+    ).
+
+set_file_nulls(File, Ns, S0, S) :-
+    get_file_driver(File, S0, D),
+    (   driver_set_null_fields(D, File, Ns, S0, S1) -> S = S1
+    ;   bind_raw(file_nulls(File), Ns, S0, S)
     ).
 
 % EMPTY(file) - Delete all records from file (dispatches to storage backend)

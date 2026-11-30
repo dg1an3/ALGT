@@ -92,10 +92,14 @@ bridge_files([], [], []).
 bridge_files([file(Name, Prefix, Attrs, Fields)|Rest],
              [file(Name, BridgedAttrs, Contents)|RestDecs],
              AllNestedGroups) :-
-    bridge_file_attrs(Prefix, Attrs, BridgedAttrs),
+    bridge_file_attrs(Prefix, Attrs, BridgedAttrs0),
     findall(key(K, KF, KA), member(key(K, KF, KA), Attrs), Keys),
     warn_record_inits(Name, Fields),
     append(Keys, [record(BridgedFields)], Contents),
+    % groups([Group-FieldNames]): the record's GROUPs, which are flattened
+    % below, so SETNULL/NULL can treat a group as all of its fields
+    record_groups(Fields, Groups),
+    append(BridgedAttrs0, [groups(Groups)], BridgedAttrs),
     bridge_fields(Fields, BridgedFields),
     extract_nested_groups(Fields, NestedGroups),
     bridge_files(Rest, RestDecs, RestNestedGroups),
@@ -106,6 +110,15 @@ warn_record_inits(Name, Fields) :-
     -> format(user_error, "Warning: ast_bridge ignores the initial value of ~w.~w~n", [Name, Field])
     ;  true
     ).
+
+record_groups(Fields, Groups) :-
+    findall(G-Names,
+            ( sub_term(group(G, _, Sub), Fields), group_leaf_names(Sub, Names) ),
+            Groups).
+
+group_leaf_names(Fields, Names) :-
+    findall(N, ( sub_term(F, Fields), compound(F),
+                 ( F = field(N, _) ; F = field(N, _, _) ) ), Names).
 
 bridge_file_attrs(Prefix, Attrs, [pre(Prefix)|BridgedAttrs]) :-
     bridge_file_attr_list(Attrs, BridgedAttrs).
@@ -236,7 +249,9 @@ bridge_type_name(key, 'KEY') :- !.
 bridge_type_name(group, 'GROUP') :- !.
 bridge_type_name(queue, 'QUEUE') :- !.
 bridge_type_name(any, 'ANY') :- !.
-bridge_type_name(like(Ref, _Attrs), like(Ref)) :- !.  % LIKE(Ref): type resolved at runtime (default 0)
+% LIKE(Ref)[,PRE(P)]: resolved when the variable is created (init_like/5)
+bridge_type_name(like(Ref, Attrs), like(Ref, Pre)) :- !,
+    ( memberchk(pre(P), Attrs), P \== none -> Pre = P ; Pre = none ).
 bridge_type_name(T, T).  % pass through unknown types
 
 %------------------------------------------------------------
@@ -299,10 +314,42 @@ bridge_procedures(Procs, _MainBody0, ModProcs, MainBody) :-
     ( select_main_proc(Procs, MainProc, OtherProcs) ->
         MainProc = procedure('_main', _, _, _, Body),
         bridge_stmts(Body, MainBody),
-        bridge_proc_list(OtherProcs, ModProcs)
+        bridge_proc_list(OtherProcs, ModProcs0)
     ;   MainBody = [],
-        bridge_proc_list(Procs, ModProcs)
-    ).
+        bridge_proc_list(Procs, ModProcs0)
+    ),
+    scope_routines(ModProcs0, none, ModProcs).
+
+%% scope_routines(+Procs, +Owner, -Scoped)
+% A ROUTINE belongs to the procedure (or method) it follows and can be
+% called only from there, so two procedures may each have a routine of the
+% same name. Each routine is renamed Owner-Name, and DO Name inside the owner
+% and its routines is rewritten to match. Routines before any procedure (a
+% PROGRAM's main routines) keep their plain names.
+scope_routines([], _, []).
+scope_routines([P|Ps], _, Out) :-
+    proc_owner(P, Owner), !,
+    take_routines(Ps, Routines, Rest),
+    findall(U-(Owner-N), ( member(routine(N, _, _), Routines), upcase_atom(N, U) ), Map),
+    rewrite_do(Map, P, P1),
+    findall(routine(Owner-N, L, B1),
+            ( member(routine(N, L, B), Routines), rewrite_do(Map, B, B1) ), Scoped),
+    scope_routines(Rest, Owner, Out1),
+    append([P1|Scoped], Out1, Out).
+scope_routines([R|Ps], Owner, [R|Out]) :-
+    scope_routines(Ps, Owner, Out).
+
+proc_owner(procedure(Name, _, _, _), Name).
+proc_owner(method_impl(Class, Method, _, _, _), Class/Method).
+
+take_routines([R|Ps], [R|Rs], Rest) :- R = routine(_, _, _), !, take_routines(Ps, Rs, Rest).
+take_routines(Ps, [], Ps).
+
+rewrite_do(Map, do(N), do(Q)) :- atom(N), upcase_atom(N, U), memberchk(U-Q, Map), !.
+rewrite_do(Map, T0, T) :-
+    compound(T0), !,
+    T0 =.. [F|As0], maplist(rewrite_do(Map), As0, As), T =.. [F|As].
+rewrite_do(_, T, T).
 
 select_main_proc([procedure('_main', P, R, L, B)|Rest],
                  procedure('_main', P, R, L, B), Rest).
@@ -338,7 +385,13 @@ bridge_proc_list([procedure(Name, Params, _RetType, Locals, Body)|Rest],
     bridge_stmts(Body, BBody),
     bridge_proc_list(Rest, BRest).
 bridge_proc_list([routine(Name, Body)|Rest],
-                 [routine(Name, BBody)|BRest]) :-
+                 [routine(Name, [], BBody)|BRest]) :-
+    bridge_stmts(Body, BBody),
+    bridge_proc_list(Rest, BRest).
+% ROUTINE with a DATA section: its locals exist only while it runs
+bridge_proc_list([routine(Name, Locals, Body)|Rest],
+                 [routine(Name, BLocals, BBody)|BRest]) :-
+    bridge_locals(Locals, BLocals),
     bridge_stmts(Body, BBody),
     bridge_proc_list(Rest, BRest).
 
@@ -359,10 +412,10 @@ bridge_locals([array(Name, Type, Size)|Rest],
     sized_type(Type, TypeAtom),
     initial_array(Type, Size, Values),
     bridge_locals(Rest, BRest).
-% LIKE(Ref) local: the referenced declaration is not resolved here, so the
-% variable starts at the simulator's default value (0).
-bridge_locals([like(Name, Ref, _Attrs)|Rest],
-              [local_var(Name, like(Ref), init(none))|BRest]) :-
+% LIKE(Ref) local: resolved when the variable is created (init_like/5)
+bridge_locals([like(Name, Ref, Attrs)|Rest],
+              [local_var(Name, Type, init(none))|BRest]) :-
+    bridge_type_name(like(Ref, Attrs), Type),
     bridge_locals(Rest, BRest).
 % Local QUEUE / GROUP: wrapped as local_decl/1 so the simulator initialises
 % them exactly like the matching global declarations. Nested GROUPs inside a
