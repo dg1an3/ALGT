@@ -22,6 +22,7 @@
     exec_call/5,
     eval_expr_st/4,         % eval_expr_st(+Expr, +S0, -S, -Value)
     native_method/6,        % hook, see exec_method_call/6
+    unresolved_hook/3,      % exploration mode hook, see exec_user_call
     init_map_protos/3,      % init_map_protos(+MapDecls, +StateIn, -StateOut)
     init_procedures/3,      % init_procedures(+Procs, +StateIn, -StateOut)
     init_globals/3,          % init_globals(+GlobalDecls, +StateIn, -StateOut)
@@ -745,6 +746,11 @@ exec_accept_loop(Body, StateIn, StateOut, Control, _Phase) :-
             atom_concat('__CHOICE__', EqName, ChoiceKey),
             set_var(ChoiceKey, Index, State1, State2),
             exec_accept_loop(Body, State2, StateOut, Control, accepted)
+        ; Event = exec(Stmts) ->
+            % Run AST statements here, in the procedure's scope (e.g. do('Proc-Routine')): stands for
+            % code the real framework would run on an event, such as a derived ValueChanged method
+            exec_statements(Stmts, State1, State2, _),
+            exec_accept_loop(Body, State2, StateOut, Control, accepted)
         ; Event = probe(Names) ->
             % Print variables (a test/inspection aid; does not run the body)
             forall(member(PN, Names),
@@ -882,8 +888,20 @@ exec_user_call(Name, Args, StateIn, StateOut, Result) :-
        exec_proc(Name, ProcName, Params, LocalVars, Body, Args, StateIn, StateOut, Result)
     ; is_external_proc(Name, StateIn)
     -> exec_external_stub(Name, Args, StateIn, StateOut, Result)
+    ; unresolved_hook_defined,
+      eval_method_args(Args, StateIn, StateOut, ArgVals),
+      unresolved_hook(Name, ArgVals, Result)
     ;  throw(error(undefined_procedure(Name), context(exec_call/5, 'Undefined procedure')))
     ).
+
+% Exploration mode (off unless a caller defines it): a call to a procedure that is neither
+% defined nor declared is passed to unresolved_hook(Name, ArgValues, Result) instead of
+% raising undefined_procedure. The hook should log the call; a made-up result can hide
+% what the real procedure does, so this is for finding a form's dependencies.
+:- multifile unresolved_hook/3.
+:- dynamic unresolved_hook/3.
+unresolved_hook_defined :- clause(unresolved_hook(_, _, _), _), !.
+
 
 % get_proc/3 without the message when there is none
 find_proc(Name, State, Proc) :-

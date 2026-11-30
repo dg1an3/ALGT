@@ -259,7 +259,18 @@ declared_type(Name, State, Type, Size) :-
     memberchk(var('$type'(Name), type(Type, Size)), Vars).
 
 % Parse a prefixed name like 'Cust:CustomerID' or 'Queue.Field' into prefix and field
+% First separator first (as before); then, for names with several colons whose group prefix
+% itself contains colons (APPEND::PCP:PCP_ID), the split at the last colon.
+parse_prefixed_name(Name, Prefix, FieldName) :- parse_prefixed_name_first(Name, Prefix, FieldName).
 parse_prefixed_name(Name, Prefix, FieldName) :-
+    atom(Name),
+    sub_atom(Name, B, 1, A, ':'), B > 0, A > 0,
+    \+ ( sub_atom(Name, B2, 1, _, ':'), B2 > B ),
+    sub_atom(Name, 0, B, _, Prefix), B1 is B + 1, sub_atom(Name, B1, _, 0, FieldName),
+    sub_atom(Prefix, _, _, _, ':'),
+    parse_prefixed_name_first(Name, P1, _), P1 \== Prefix.
+
+parse_prefixed_name_first(Name, Prefix, FieldName) :-
     atom(Name),
     atom_string(Name, NameStr),
     ( sub_string(NameStr, Before, 1, After, ":")
