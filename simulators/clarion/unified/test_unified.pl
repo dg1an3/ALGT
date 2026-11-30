@@ -2040,6 +2040,35 @@ test_short_circuit_null_equates :-
     call_procedure(S0, 'Run', [3], R3, _), check('false AND / true OR do not call the right operand', R3, 100),
     call_procedure(S0, 'Run', [4], R4, _), check('OPT:ITM:LOG equate wins over file prefix OPT', R4, 2927).
 
+% Constructs found by parsing a real-world form: BOOL, PDECIMAL init, INCLUDE in a procedure,
+% 0{PROP:x}, colon method names, colon-named objects, ?Ctl:2, unary minus,
+% and FILE/QUEUE names passed to methods.
+test_realform_b_constructs :-
+    format("~nConstructs from a real-world form:~n"),
+    Src = "  MEMBER()\nQCls CLASS,TYPE\nCount LONG\nTake PROCEDURE(*QUEUE q)\nEvents:Top PROCEDURE\n  END\n  MAP\n    Run(LONG which),LONG\n  END\nRun PROCEDURE(LONG which, <bool flag>)\n  include('Objects.inc', 'Run') ! skipped\nLimit pdecimal(3,1, 89.9)\nDone bool\nMgr QCls\nJ:IN:Src QCls\nQ QUEUE,PRE()\nName STRING(20)\n  END\n  CODE\n  Q.Name = 'a'\n  add(Q)\n  Mgr.Events:Top()\n  Mgr.Take(Q)\n  J:IN:Src.Events:Top()\n  x# = -which\n  y# = 0{PROP:Text}\n  enable(?Unit:2)\n  return(Mgr.Count * 100 + x# + 100)\nQCls.Take PROCEDURE(*QUEUE q)\n  CODE\n  SELF.Count = records(q)\nQCls.Events:Top PROCEDURE\n  CODE\n  SELF.Count += 1\n",
+    ( catch(parse_clarion(Src, _), _, fail) -> P = parsed ; P = failed ),
+    check('procedure with BOOL, PDECIMAL init, INCLUDE, 0{PROP:}, colon methods parses', P, parsed),
+    ( catch(( init_session(Src, S0), call_procedure(S0, 'Run', [3], R, _) ), E, (R = err(E))) -> true ; R = failed ),
+    check('QUEUE name reaches a *QUEUE method parameter (records(q) = 1)', R, 197).
+
+% More from running a real-world form: PDECIMAL initial value, GROUP(Type),
+% *Class parameters of methods (the method writes the caller's object), a FILE passed to
+% an external, Target{PROP:x} state, generic ACCEPT events and probes.
+test_realform_b_runtime :-
+    format("~nRuntime behaviour from a real-world form:~n"),
+    Src = "  MEMBER()\nPT GROUP,TYPE\nLast CSTRING(41)\nFirst CSTRING(41)\n  END\nCls CLASS,TYPE\nX LONG\n  END\nFac CLASS,TYPE\nFill PROCEDURE(LONG id, *Cls ps)\n  END\nStf FILE,DRIVER('DOS'),PRE(STF)\nRecord RECORD\nId LONG\n  END\n  END\n  MAP\n    MODULE('ext')\n      Who(LONG id, *FILE t),STRING\n    END\n    Run(LONG which),LONG\n  END\nRun PROCEDURE(LONG which)\nLimit pdecimal(3,1, 89.9)\nNm group(PT).\nF Fac\nP Cls\n  CODE\n  case which\n  of 1\n    return(Limit * 10)\n  of 2\n    Nm:Last = 'Smith'\n    return(len(clip(Nm:Last)))\n  of 3\n    F.Fill(7, P)\n    return(P.X)\n  of 4\n    x# = Who(1, Stf)\n    return(1)\n  of 5\n    0{PROP:Text} = 'Title'\n    Window{PROP:Hide} = 1\n    return(Window{PROP:Hide} * 100 + 5)\n  .\n  return(0)\nFac.Fill PROCEDURE(LONG id, *Cls ps)\n  CODE\n  ps.X = id\n",
+    init_session(Src, S0),
+    call_procedure(S0, 'Run', [1], R1, _), check('local PDECIMAL(3,1, 89.9) starts at 89.9', R1, 899),
+    call_procedure(S0, 'Run', [2], R2, _), check('GROUP(Type). takes the fields of a GROUP,TYPE', R2, 5),
+    call_procedure(S0, 'Run', [3], R3, _), check('a method writes the caller object through a *Class parameter', R3, 7),
+    with_external_stubs(['Who' = 'x'], call_procedure(S0, 'Run', [4], R4, _)),
+    check('a FILE name can be passed to an external procedure', R4, 1),
+    call_procedure(S0, 'Run', [5], R5, _), check('Target{PROP:x} reads back what was assigned', R5, 105),
+    Src2 = "  MEMBER()\n  MAP\n    Run(),LONG\n  END\nRun PROCEDURE()\nN LONG\nT LONG\n  CODE\n  accept\n    case event()\n    of 515\n      T += 1\n    of 1\n      N += 5\n    .\n  .\n  return(N * 10 + T)\n",
+    init_session(Src2, T0),
+    clarion:set_event_queue([event(515, none), event(1, 'Z'), probe(['N']), event(1, 'Z')], T0, T1),
+    call_procedure(T1, 'Run', [], R6, _), check('event(Code, Control) sets EVENT(); probe(Names) does not end the loop', R6, 101).
+
 test_byref_params :-
     format("~nBy-reference parameters, OMITTED, DISPOSE, shadowing:~n"),
     Src = "  MEMBER()\nRec FILE,DRIVER('DOS'),PRE(REC)\nBy_ID KEY(REC:ID),PRIMARY\nRecord RECORD\nID LONG\nVal LONG\n  END\n  END\nG LONG(5)\nCls CLASS,TYPE\nInit PROCEDURE(LONG n)\n  END\n  MAP\n    Run(LONG which),LONG\n  END\nInc PROCEDURE(*LONG X)\n  CODE\n  X += 1\nFind PROCEDURE(*FILE F, *KEY K, *GROUP R, *? Fld, ? Target, <*? Fld2>, <? Target2>)\n  CODE\n  clear(F)\n  Fld = Target\n  if ~omitted(FLD2)\n    fld2 = Target2\n  .\n  get(F, K)\n  if errorcode()\n    clear(R)\n    return(FALSE)\n  .\n  return(TRUE)\nShadow PROCEDURE(LONG G)\nN LONG\n  CODE\n  G = 99\n  return(G)\nOmit PROCEDURE(<LONG a>, <LONG b>)\n  CODE\n  return(omitted(a) * 10 + omitted(b))\nCls.Init PROCEDURE(LONG n)\n  CODE\nRun PROCEDURE(LONG which)\nL LONG(1)\no &Cls\n  CODE\n  open(Rec)\n  REC:ID = 1\n  REC:Val = 10\n  add(Rec)\n  REC:ID = 2\n  REC:Val = 20\n  add(Rec)\n  case which\n  of 1\n    Inc(L)\n    Inc(L)\n    Inc(REC:Val)\n    return(L * 100 + REC:Val)\n  of 2\n    clear(REC:Record)\n    x# = Find(Rec, REC:By_ID, REC:Record, REC:ID, 2)\n    return(x# * 100 + REC:Val)\n  of 3\n    x# = Find(Rec, REC:By_ID, REC:Record, REC:ID, 7)\n    return(x# * 100 + REC:Val)\n  of 4\n    y# = Shadow(1)\n    return(y# * 100 + G)\n  of 5\n    return(Omit(1) * 100 + Omit(, 2))\n  of 6\n    o &= new(Cls)\n    dispose(o)\n    if o &= NULL then return(1).\n    return(0)\n  of 7\n    Inc(5)\n    return(G)\n  .\n  return(0)\n",
@@ -2349,6 +2378,8 @@ main :-
     run_test(test_short_circuit_null_equates),
     run_test(test_statement_failure_is_an_error),
     run_test(test_records_like_clear_nulls),
+    run_test(test_realform_b_constructs),
+    run_test(test_realform_b_runtime),
     % Summary
     test_count(Total),
     pass_count(Pass),

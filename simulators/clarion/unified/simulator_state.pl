@@ -142,6 +142,10 @@ clear_continuation(StateIn, StateOut) :-
 % Implicit LONG variable (name ends in '#'): never a file/group field, and reads
 % as 0 before its first assignment.
 % A by-reference parameter is an alias: read the variable it stands for
+% Obj.Member where Obj is a by-reference parameter: use the caller's object
+get_var(Name, State, Value) :-
+    get_vars(State, Vars), alias_member(Name, Vars, Target), !,
+    get_var(Target, State, Value).
 get_var(Name, State, Value) :-
     get_vars(State, Vars), alias_of(Name, Vars, Target), !,
     get_var(Target, State, Value).
@@ -171,6 +175,9 @@ get_var(Name, _, _) :-
 % Handles both regular variables and prefixed file fields (Prefix:Field)
 % Implicit LONG (Name#): plain variable, value converted to an integer.
 % Assignments to an alias write the aliased variable or record field.
+set_var(Name, Value, StateIn, StateOut) :-
+    get_vars(StateIn, Vars), alias_member(Name, Vars, Target), !,
+    set_var(Target, Value, StateIn, StateOut).
 set_var(Name, Value, StateIn, StateOut) :-
     get_vars(StateIn, Vars), alias_of(Name, Vars, Target), !,
     set_var(Target, Value, StateIn, StateOut).
@@ -206,6 +213,14 @@ set_var(Name, Value, StateIn, StateOut) :-
     ).
 
 % alias_of(+Name, +Vars, -Target): Name is a by-reference parameter
+% alias_member(+Name, +Vars, -Target): Name is Obj.Member and Obj is an alias,
+% so Target is Caller.Member
+alias_member(Name, Vars, Target) :-
+    atom(Name), sub_atom(Name, B, 1, _, '.'), B > 0, !,
+    sub_atom(Name, 0, B, _, Obj), B1 is B + 1, sub_atom(Name, B1, _, 0, Member),
+    alias_of(Obj, Vars, ObjTarget),
+    atomic_list_concat([ObjTarget, '.', Member], Target).
+
 alias_of(Name, Vars, Target) :-
     memberchk(var(Name, Value), Vars),
     nonvar(Value), Value = alias(Target).

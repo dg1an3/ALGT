@@ -299,6 +299,19 @@ builtin_call('POINTER', [var(FileName)], StateIn, StateIn, Pos) :-
     ).
 
 % CHOICE(control) - returns list control selection index
+% Control/window properties (Target{PROP:Name}) are plain state: a read gives
+% what was last assigned, or 0. The simulator has no real window to consult.
+builtin_call('PROPSET__', [string(T), string(P), ValueArg], StateIn, StateOut, none) :-
+    eval_expr(ValueArg, StateIn, V),
+    prop_key(T, P, Key),
+    set_var(Key, V, StateIn, StateOut).
+builtin_call('PROPGET__', [string(T), string(P)], StateIn, StateIn, Value) :-
+    prop_key(T, P, Key),
+    get_vars(StateIn, Vars),
+    ( memberchk(var(Key, V0), Vars) -> Value = V0 ; Value = 0 ).
+
+prop_key(T, P, Key) :- upcase_atom(P, UP), format(atom(Key), '{PROP}:~w:~w', [T, UP]).
+
 builtin_call('CHOICE', [ControlRef], StateIn, StateIn, Value) :-
     ( ControlRef = control_ref(Name) ->
         atom_concat('__CHOICE__', Name, ChoiceKey),

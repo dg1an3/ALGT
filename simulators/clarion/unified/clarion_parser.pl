@@ -134,7 +134,7 @@ top_decl_item(file(Name, Prefix, Attrs, Fields)) -->
 % GROUP declaration
 top_decl_item(group(Name, Prefix, Fields)) -->
     ident(Name), ws, kw("GROUP"), ws, !,
-    group_attrs(Prefix), ws,
+    group_local_attrs(Prefix), ws,    % PRE, OVER and TYPE
     field_list(Fields), ws,
     end_or_dot.
 
@@ -230,7 +230,7 @@ class_attr(virtual) --> kw("VIRTUAL").
 
 % Method declaration with params and optional return type + VIRTUAL
 class_member(method(Name, Params, RetType, MAttrs)) -->
-    word(Name), ws, kw("PROCEDURE"), ws,
+    method_name(Name), ws, kw("PROCEDURE"), ws,
     class_method_params(Params), ws,
     class_method_ret_attrs(RetType, MAttrs).
 
@@ -721,7 +721,7 @@ proc_or_routine(P) --> procedure(P).
 proc_or_routine(P) --> routine(P).
 
 procedure(procedure(Name, Params, RetType, Locals, Body)) -->
-    ident(Name), ws,
+    proc_name(Name), ws,
     kw("PROCEDURE"), ws,
     proc_def_params(Params), ws,
     return_type(RetType), ws,
@@ -743,6 +743,9 @@ return_type(RetType) --> ",", ws, type(RetType), ws.
 return_type(void) --> [].
 
 % Local variables between PROCEDURE line and CODE
+% INCLUDE('file'[,'section']) inside a procedure: the file is not available, skip it
+local_vars(Ls) --> kw("INCLUDE"), ws, "(", star(include_arg_char, _), ")", !, ws, local_vars(Ls).
+include_arg_char(C) --> [C], { C \== 41, C \== 10 }.
 local_vars([L|Ls]) --> local_var(L), !, ws, local_vars(Ls).
 local_vars([]) --> [].
 
@@ -762,6 +765,11 @@ local_var(window(Name, Title)) -->
     "(", ws, "'", qchars(TCs), "'", ws, ")",
     skip_window_body(1),
     { atom_codes(Title, TCs) }.
+
+% Name GROUP(TypeName).  - a group with the fields of a GROUP,TYPE declaration and nothing
+% of its own. Treated as LIKE(TypeName), which the simulator already resolves.
+local_var(like(Name, Base, [])) -->
+    ident(Name), ws, kw("GROUP"), ws, "(", ws, word(Base), ws, ")", ws, end_or_dot, !.
 
 % Local GROUP declaration: Name GROUP[(BaseType)][,OVER(x)][,PRE(x)][,TYPE]
 local_var(group(Name, Prefix, Fields)) -->
@@ -783,6 +791,13 @@ local_var(ref_var(Name, Type)) -->
 % Local string with initial value: Name STRING('text')
 local_var(local(Name, string(Len), Init)) -->
     ident(Name), ws, string_init(Len, Init), !, comma_attrs(local_attr, _).
+
+% Local DECIMAL/PDECIMAL with its initial value inside the type: Name PDECIMAL(3,1, 89.9)
+local_var(local(Name, Type, Init)) -->
+    ident(Name), ws, dec_kw(K), ws, "(", ws, number(Size), ws, ",", ws, number(Prec), ws, ",", ws, number(Init), ws, ")",
+    { Type =.. [K, Size, Prec] }, !, comma_attrs(local_attr, _).
+dec_kw(decimal) --> kw("DECIMAL").
+dec_kw(pdecimal) --> kw("PDECIMAL").
 
 % Local array: Name TYPE,DIM(Size)
 local_var(array(Name, Type, Size)) -->
@@ -827,6 +842,14 @@ proc_param(param(Name, Type, optional)) --> "<", ws, type(Type), ws, ident(Name)
 proc_param(param(Name, ref(file))) --> "*", ws, kw("FILE"), ws, ident(Name).
 proc_param(param(Name, ref(Type))) --> "*", ws, type(Type), ws, ident(Name).
 proc_param(param(Name, Type)) --> type(Type), ws, ident(Name).
+% A parameter typed with a CLASS name (Payload p, *PatientSetup ps, <Payload p>): taken as an
+% untyped ? parameter, by reference for *Class. Tried last so built-in types win.
+proc_param(param(Name, ref(any))) --> "*", ws, class_type_name, ws, ident(Name).
+proc_param(param(Name, any, optional)) --> "<", ws, class_type_name, ws, ident(Name), ws, ">".
+proc_param(param(Name, any)) --> class_type_name, ws, ident(Name).
+
+class_type_name --> word(W), { \+ is_keyword(W) }.
+
 
 % Types that only appear as (reference) parameters: *KEY, *GROUP, *QUEUE,
 % *? (any type). *FILE has its own rules above.
@@ -841,6 +864,7 @@ param_type(T) --> type(T).
 %% --- Types ---
 
 type(long) --> kw("LONG").
+type(long) --> kw("BOOL").   % BOOL typedef (LONG)
 type(ulong) --> kw("ULONG").
 type(short) --> kw("SHORT").
 type(byte) --> kw("BYTE").
@@ -848,9 +872,13 @@ type(real) --> kw("REAL").
 type(sreal) --> kw("SREAL").
 type(date) --> kw("DATE").
 type(time) --> kw("TIME").
+% DECIMAL(Size, Prec, Init): the initial value is accepted but not applied
+type(decimal(Size, Prec)) --> kw("DECIMAL"), ws, "(", ws, number(Size), ws, ",", ws, number(Prec), ws, ",", ws, number(_), ws, ")", !.
 type(decimal(Size, Prec)) --> kw("DECIMAL"), ws, "(", ws, number(Size), ws, ",", ws, number(Prec), ws, ")".
 type(decimal(Size)) --> kw("DECIMAL"), ws, "(", ws, number(Size), ws, ")".
 type(decimal) --> kw("DECIMAL").
+% PDECIMAL(Size, Prec, Init): the initial value is accepted but not applied
+type(pdecimal(Size, Prec)) --> kw("PDECIMAL"), ws, "(", ws, number(Size), ws, ",", ws, number(Prec), ws, ",", ws, number(_), ws, ")", !.
 type(pdecimal(Size, Prec)) --> kw("PDECIMAL"), ws, "(", ws, number(Size), ws, ",", ws, number(Prec), ws, ")".
 type(pdecimal(Size)) --> kw("PDECIMAL"), ws, "(", ws, number(Size), ws, ")".
 type(pdecimal) --> kw("PDECIMAL").
@@ -955,14 +983,33 @@ statement(parent_call(Method, Args)) -->
 % Obj.Method(Args) (method call on instance variable)
 % No whitespace before "." — prevents consuming a dot-terminator across lines
 statement(method_call(Obj, Method, Args)) -->
-    word(Obj), ".", word(Method), ws, "(", ws, expr_list(Args), ws, ")",
+    word(Obj), ".", method_name(Method), ws, "(", ws, expr_list(Args), ws, ")",
     { \+ is_keyword(Obj) }.
+
+% Procedure name; a method implementation may end in :Suffix (Cls.TakeEvents:Top)
+proc_name(Name) -->
+    ident(N0), ( ":", word(W) -> { atomic_list_concat([N0, ':', W], Name) } ; { Name = N0 } ).
+
+% Method name, optionally with a :Suffix (WinMgr.TakeEvents:Top)
+method_name(Name) -->
+    word(W), ( ":", word(W2) -> { atomic_list_concat([W, ':', W2], Name) } ; { Name = W } ).
+
+
+% Prefix:Name.Method(Args): method call on a colon-named instance (J:INPUT:LIST:Source.Init(...))
+statement(method_call(Obj, Method, Args)) -->
+    proc_name(Full), { sub_atom(Full, _, _, _, ':'), split_last_dot(Full, Obj, Method) },
+    ws, "(", ws, expr_list(Args), ws, ")".
+
+split_last_dot(Full, Obj, Method) :-
+    sub_atom(Full, B, 1, A, '.'), A > 0, \+ ( sub_atom(Full, B2, 1, _, '.'), B2 > B ), !,
+    sub_atom(Full, 0, B, _, Obj), B1 is B + 1, sub_atom(Full, B1, _, 0, Method).
 
 % File{PROP:Name} = Expr (property assignment)
 statement(prop_assign(File, Prop, Expr)) -->
     prop_target(File), ws, "{", ws, prop_ref(Prop), ws, "}", ws, "=", ws, expr(Expr).
 
 prop_target(equate(Name)) --> "?", callable_name(Name).
+prop_target(Name) --> "0", \+ ( [C], { ident_cont(C) } ), { Name = '0' }.   % 0{PROP:x}: the current window
 prop_target(Name) --> word(Name).
 
 statement(assign(array_field(Name, Index, Field), Expr)) -->
@@ -1084,7 +1131,12 @@ mul_rest(L, E) --> "/", ws, primary(R), ws, mul_rest(div(L, R), E).
 mul_rest(L, E) --> "%", ws, primary(R), ws, mul_rest(modulo(L, R), E).
 mul_rest(E, E) --> [].
 
+% 0{PROP:x}: property of the current window (before the number literal)
+primary(prop_access('0', Prop)) -->
+    "0", ws, "{", ws, prop_ref(Prop), ws, "}", !.
 primary(lit(N))    --> number(N), !.
+% Unary minus on a non-literal: -Expr
+primary(sub(lit(0), E)) --> "-", ws, primary(E), !.
 primary(lit(S))    --> "'", qchars(Cs), "'", { atom_codes(S, Cs) }, !.
 % Picture token (@n02, @d17, @t3, @s20, @P.###P): kept as text, e.g. FORMAT(X, @n02)
 primary(lit(P))    --> "@", [C], { code_type(C, alpha) }, picture_rest(Cs), !,
@@ -1116,7 +1168,7 @@ primary(parent_call(Method, Args)) -->
 % No whitespace before "." — prevents consuming a dot-terminator across lines
 primary(method_call(Obj, Method, Args)) -->
     word(Obj), { \+ is_keyword(Obj) },
-    ".", word(Method), ws, "(", ws, expr_list(Args), ws, ")", !.
+    ".", method_name(Method), ws, "(", ws, expr_list(Args), ws, ")", !.
 
 primary(call(Name, Args)) -->
     callable_name(Name), ws, "(", ws, expr_list(Args), ws, ")", !.
@@ -1191,16 +1243,20 @@ ident(Name) -->
 % Start a colon chain: at least one ":" after the first word
 ident_colon_start(Part1, Name) -->
     ":", ( ":" -> { Sep = '::' } ; { Sep = ':' } ),
-    word(Part2), !,
+    colon_seg(Part2), !,
     { atomic_list_concat([Part1, Sep, Part2], Acc) },
     ident_colon_rest(Acc, Name).
 
 ident_colon_rest(Acc, Result) -->
     ":", ( ":" -> { Sep = '::' } ; { Sep = ':' } ),
-    word(Next), !,
+    colon_seg(Next), !,
     { atomic_list_concat([Acc, Sep, Next], Acc2) },
     ident_colon_rest(Acc2, Result).
 ident_colon_rest(Acc, Acc) --> [].
+
+% A colon-chain segment: a word, or digits-first (?StringUnit:2)
+colon_seg(Name) --> word(Name).
+colon_seg(Name) --> [C], { C >= 0'0, C =< 0'9 }, ident_rest(Cs), { atom_codes(Name, [C|Cs]) }.
 
 % Callable name: like ident but allows keywords (for built-in functions like CLIP, MESSAGE, etc.)
 % Also allows colon-chains like FooIO:Core
