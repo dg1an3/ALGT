@@ -26,7 +26,7 @@
 get_routine(Name, State, Routine) :-
     get_procs(State, Procs),
     member(Routine, Procs),
-    Routine = routine(Name, _), !.
+    Routine = routine(Name, _, _), !.
 get_routine(Name, _, _) :-
     format(user_error, "Error: Undefined routine '~w'~n", [Name]),
     fail.

@@ -182,7 +182,7 @@ Found by a parse-coverage survey:
 
 ### 11. Calls inside expressions keep their effects (2026-11-24)
 - **Bug:** `eval_full_expr(call(...))` ran `exec_call` and discarded its output state, so a procedure called inside an expression (`x# = Helper()`, `if DoAdd(Item)`, `return(DoAdd:Item(...))`, `loop while Bump() < 5`) lost its global/file/ERRORCODE changes. Only statement calls kept them. (A `LOOP WHILE F()` whose F changes a global never terminated.)
-- **Fix:** new `eval_expr_st(+Expr, +S0, -S, -Value)` in simulator.pl threads state through `call`, `method_call`, `binop`, `not` and `ref_eq` (left to right, no short-circuit) and falls back to the pure `eval_full_expr/3` otherwise. Used by assign, `+=`, SELF/member/array assigns, `&= expr`, RETURN, IF/ELSIF conditions, CASE selector, LOOP TO bounds, LOOP WHILE/UNTIL conditions, and procedure argument evaluation (`eval_call_args/5`, `eval_args_st/4`).
+- **Fix:** new `eval_expr_st(+Expr, +S0, -S, -Value)` in simulator.pl threads state through `call`, `method_call`, `binop`, `not` and `ref_eq` (left to right; `AND`/`OR` short-circuit, see section 15) and falls back to the pure `eval_full_expr/3` otherwise. Used by assign, `+=`, SELF/member/array assigns, `&= expr`, RETURN, IF/ELSIF conditions, CASE selector, LOOP TO bounds, LOOP WHILE/UNTIL conditions, and procedure argument evaluation (`eval_call_args/5`, `eval_args_st/4`).
 - **Still pure (calls there lose their effects):** CASE `OF` labels, `bind_params` defaults, method-call argument lists and external-stub arguments (builtin arguments: see section 14).
 - **Also fixed:** `exec_call` reset the caller's SELF context to `none` after any procedure call, so a method that called a procedure could no longer use `SELF`. The caller's SELF is now restored.
 
@@ -208,6 +208,25 @@ Found by a parse-coverage survey:
 - **Case-insensitive procedure and key names** (`helper()` calls `Helper`, `GET(t, Tt:by_item_id)`), and `PRE:Group.Field` reads/writes the flattened record field.
 - The "still pure" list in section 11 no longer includes builtin arguments.
 
+### 15. Short-circuit, whole names, failing statements (2026-11-24)
+- **`AND`/`OR` short-circuit**, as the Clarion Language Reference specifies ("The right operand of an AND, OR, or XOR logical expression will only be evaluated if it could affect the result"): a false left operand decides `AND`, a true one decides `OR`; `XOR` always evaluates both. `short_circuit/3` (simulator_eval.pl) is used by `eval_expr` and `eval_full_expr/4`, so `if Flag and Ref.Prop = 1` no longer reads through a NULL `Ref`, and a call on the skipped side has no effects.
+- **Whole names first**: a variable or equate declared with a full colon name (`OPT:ITM:LOG EQUATE(5)`) is found before the name is split into prefix and field. Previously the prefix (`OPT`) matched a file, printed "Unknown field", and only then fell back.
+- **`NULL`** is a predefined value (`null`), so `return(NULL)` works.
+- **A failing statement is an error, not a backtrack.** `exec_statements` commits to each statement's first solution; a statement that fails throws `error(statement_failed(Summary), Stmt)` (e.g. `statement_failed(assign('N'))`). Before, failure backtracked into earlier statements' choice points and re-ran them, sometimes exponentially, so one undefined name could look like a timeout or a silent failure.
+- **A builtin that fails** (its argument could not be evaluated, e.g. `CLIP(Undefined)`) and has no user procedure of that name throws `builtin_failed(NAME)` instead of "undefined procedure".
+
+### 16. Records, LIKE, CLEAR, nulls, routine scope, native methods (2026-11-24)
+- **Routines are local to their procedure.** They used to share one namespace (first match won), so two procedures each with a `ProcedureReturn` routine ran the first one's. The bridge (`scope_routines/3`) renames each routine `Owner-Name` (`Class/Method` for a method) and rewrites `DO Name` in its owner. Routines before any procedure keep plain names.
+- **Routine `DATA` sections** were parsed and discarded. The parser now emits `routine(Name, Locals, Body)`; the bridged form is always `routine(Name, Locals, Body)`. `exec_routine` creates the locals on entry and removes them on exit, restoring a procedure variable of the same name.
+- **Whole records:** `PRE:Record = X` was silently ignored; it now copies a buffer or group of the same shape (`set_record/3`), otherwise warns.
+- **`LIKE(PRE:Record)[,PRE(P)]` / `LIKE(Group)`** locals and globals are groups with the referenced fields (`init_like/5`), reachable as `P:Field`, `Name:Field` and `Name.Field`. `LIKE(PRE:Field)` takes the field's type. Assigning a record or group to such a group copies the values (`set_var`), and `=`/`<>` compare field by field.
+- **Group fields** are found by PRE, or by the group's own label when it has no PRE, case-insensitively, including `Group.Sub.Field`.
+- **`CLEAR`** handles a field (by its declared type), a GROUP, a FILE or QUEUE buffer, `PRE:Record` and plain variables. The second argument (lowest/highest values) is ignored.
+- **`SETNULL` / `SETNONULL` / `NULL`**, one- and two-argument forms. A record GROUP stands for its fields (the bridge passes `groups([Group-Fields])` to `init_file`), `PRE:Record` for all fields. By default flags are kept per file beside the buffer; assignment does not change them. Null support is driver-specific, so an embedder can supply it with the multifile hooks `simulator_builtins:driver_null_fields/4` and `driver_set_null_fields/5`.
+- **`CHOOSE(cond, a, b)`** and `CHOOSE(n, v1, v2, v3...)`.
+- **String comparison by text** is `compare_values/3` (clarion_types.pl), which ignores trailing spaces. A group (`group_val`) compared with a record or group is compared by its field values (`group_values/2`).
+- **`native_method/6` hook** (multifile, in `simulator`): an embedding program implements a class's methods in Prolog. It is tried before the Clarion methods and gets the unevaluated arguments, so it can resolve overloads and write back through `*GROUP`/`*QUEUE`/`*FILE`/`*KEY` arguments. `eval_expr_st/4` (an alias of `eval_full_expr/4`) is exported for it.
+
 ### 6. ADDRESS/MemCopy simulation
 - `ADDRESS(var)` returns a unique deterministic ID per variable name (the upper-cased name as a base-256 number; see section 13)
 - `MemCopy` (via `MODULE('kernel32')`) is the one external that needs no stub: a no-op in the simulator since Clarion code uses direct GROUP field assignments for the actual data movement; MemCopy only matters for passing structs to external callers via pointer
@@ -216,10 +235,11 @@ Found by a parse-coverage survey:
 
 Expected values are Claude's understanding of Clarion and have not been checked against the compiler or the manual, except where a trace comparison covers them.
 
-- **Calls in expressions** thread state (`eval_full_expr/4`), left to right, so side effects survive. `AND`/`OR` evaluate both sides.
+- **Calls in expressions** thread state (`eval_full_expr/4`), left to right, so side effects survive. `AND`/`OR` short-circuit (`short_circuit/3`).
 - **Frames:** a procedure sees globals plus its own parameters and locals (`enter_frame`/`leave_frame`, `'$frame'` variable). Methods still see their caller's variables. A local QUEUE is kept with the files, so it is not per-call.
 - **By reference** (`pass_args`): a plain name the procedure can also see (global, record field, key, file) is an alias. The caller's own variables, and a global hidden by one of the procedure's names, are copied in and copied back. Methods take parameters by value.
 - **Implicit `Name#`** belongs to its procedure: a called procedure's `i#` is separate.
+- **Merge note (2026-11-30):** sections 15-16 (records, `LIKE`, nulls, routine scope, short-circuit) were rebased onto the frames/by-reference design; `file_unique_keys` and `clarion_equal` are gone (key attributes and `compare_values/3` replace them), and `eval_expr_st/4` is now an alias of `eval_full_expr/4`.
 - **Merge note (2026-11-25):** sections 8-14 came from `4f8dde4`, which fixed several of the same things independently. Where they differ, this section is current: `eval_full_expr/4` replaced `eval_expr_st/4`, `bind_param`/`merge_globals` gave way to frames, `file_unique_keys` to `key_attrs`, and lookup fallbacks for case to respelling before parsing.
 - **Case:** `clarion_preproc.pl` respells every word one way (first column-1 label, else first use) before parsing, so AST spelling can differ from the source.
 - **Types:** `set_var` and buffer/group/array assignment convert to the declared type (`'$type'(Name)` variables). DECIMAL precision and `LIKE` are not applied.
@@ -248,7 +268,7 @@ call_procedure(Session, ProcName, Args, Result, Session2).
 exec_program(Source, Events, Result).
 ```
 
-## Test Coverage (470 checks as of 2026-11-25)
+## Test Coverage (422 checks as of 2026-11-30; `test_fidelity_any_directory` fails on Windows, also on main: process_create rejects the quoted goal)
 
 - **Parser + Bridge** (11): MEMBER parse, MathLib, SensorLib, DiagnosisStore, FormDemo, OdbcStore, control_flow.clw PROGRAM
 - **Arithmetic** (4): MathAdd, Multiply with various inputs
