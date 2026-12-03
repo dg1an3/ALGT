@@ -844,6 +844,9 @@ is_builtin(UName) :-
 % Built-ins read simple arguments themselves (some need the variable, not its
 % value). Anything that may contain a call is evaluated first.
 builtin_args(_, [], State, State, []).
+% SORT keys: the parser reads "-Key" as 0 - Key; keep it as a descending key, not a number
+builtin_args('SORT', [binop(-, number(0), var(Key))|Args], StateIn, StateOut, [neg(var(Key))|Args1]) :- !,
+    builtin_args('SORT', Args, StateIn, StateOut, Args1).
 builtin_args(UName, [Arg0|Args], StateIn, StateOut, [Arg1|Args1]) :-
     ( about_the_name(UName) -> Arg = Arg0 ; resolve_ref_arg(Arg0, StateIn, Arg) ),
     ( simple_arg(Arg)

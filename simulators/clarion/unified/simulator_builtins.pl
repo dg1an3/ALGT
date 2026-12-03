@@ -692,34 +692,51 @@ builtin_call('FREE', [var(QueueName)], StateIn, StateOut, none) :-
     ;  set_error(2, StateIn, StateOut)
     ).
 
-% SORT(queue, field) - Sort a queue by field
-builtin_call('SORT', [var(QueueName), SortKey], StateIn, StateOut, none) :-
+% SORT(queue, key1 [, key2 ...]) - Sort a queue by one or more fields.
+% A key is a field reference; a leading minus (neg(Key)) sorts that key descending, a leading plus
+% (or none) ascending. Keys are applied left to right as most- to least-significant (stable sorts
+% from the last key to the first).
+builtin_call('SORT', [var(QueueName), Key1|MoreKeys], StateIn, StateOut, none) :-
     ( get_file_state(QueueName, StateIn, FileState)
     -> FileState = file_state(QueueName, Prefix, Keys, Fields, Records, Buffer, Pos, Open),
-       % Extract field name from sort key (e.g., var('MyQueue.Age') -> 'Age')
-       ( SortKey = var(QualifiedName) ->
-           ( parse_prefixed_name(QualifiedName, _, SortFieldName) -> true
-           ; SortFieldName = QualifiedName
-           )
-       ; SortFieldName = SortKey
-       ),
-       % Find field index
-       ( nth0(FieldIdx, Fields, field(SortFieldName, _, _)) ->
-           sort_records_by_field(FieldIdx, Records, SortedRecords),
+       maplist(sort_key_spec(Fields), [Key1|MoreKeys], Specs),
+       ( \+ memberchk(none, Specs) ->
+           reverse(Specs, RevSpecs),
+           foldl(sort_records_by_spec, RevSpecs, Records, SortedRecords),
            NewFileState = file_state(QueueName, Prefix, Keys, Fields, SortedRecords, Buffer, Pos, Open),
            set_file_state(QueueName, NewFileState, StateIn, State1),
            set_error(0, State1, StateOut),
-           format("  [SORT ~w by ~w]~n", [QueueName, SortFieldName])
-       ;  format("  [SORT ~w - field ~w not found]~n", [QueueName, SortFieldName]),
+           format("  [SORT ~w by ~w key(s)]~n", [QueueName, [Key1|MoreKeys] ])
+       ;  format("  [SORT ~w - field not found]~n", [QueueName]),
           set_error(0, StateIn, StateOut)
        )
     ;  set_error(2, StateIn, StateOut)
     ).
 
-sort_records_by_field(FieldIdx, Records, Sorted) :-
-    map_list_to_pairs(nth0_key(FieldIdx), Records, Pairs),
-    msort(Pairs, SortedPairs),
-    pairs_values(SortedPairs, Sorted).
+% sort_key_spec(+Fields, +KeyExpr, -asc(Idx) | -desc(Idx) | -none)
+sort_key_spec(Fields, neg(Key), Spec) :- !,
+    sort_key_spec(Fields, Key, Spec0),
+    ( Spec0 = asc(I) -> Spec = desc(I) ; Spec = none ).
+sort_key_spec(Fields, Key, Spec) :-
+    ( Key = var(QualifiedName) ->
+        ( parse_prefixed_name(QualifiedName, _, FieldName0) -> true ; FieldName0 = QualifiedName )
+    ; FieldName0 = Key
+    ),
+    % group members are stored under their own name; accept Group.Member by trying the last segment too
+    ( sort_field_index(Fields, FieldName0, Idx) -> Spec = asc(Idx)
+    ; atomic(FieldName0), atomic_list_concat(Parts, '.', FieldName0), last(Parts, Last),
+      sort_field_index(Fields, Last, Idx) -> Spec = asc(Idx)
+    ; Spec = none
+    ).
+
+sort_field_index(Fields, Name, Idx) :- nth0(Idx, Fields, field(Name, _, _)), !.
+
+sort_records_by_spec(asc(Idx), Records, Sorted) :-
+    map_list_to_pairs(nth0_key(Idx), Records, Pairs),
+    sort(1, @=<, Pairs, SortedPairs), pairs_values(SortedPairs, Sorted).
+sort_records_by_spec(desc(Idx), Records, Sorted) :-
+    map_list_to_pairs(nth0_key(Idx), Records, Pairs),
+    sort(1, @>=, Pairs, SortedPairs), pairs_values(SortedPairs, Sorted).
 
 nth0_key(Idx, Record, Key) :-
     nth0(Idx, Record, Key).

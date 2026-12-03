@@ -950,6 +950,13 @@ test_queue_sort :-
 % CLASS Tests
 %------------------------------------------------------------
 
+test_queue_sort_multi_key :-
+    % SORT(Q, +Q:G.D, -Q:E): ascending on a group member, then descending on a second key
+    Src = "  MEMBER()\nQ QUEUE,PRE()\nG GROUP,PRE()\nD LONG\n  END\nE SHORT\n  END\n  MAP\n    TestSort(LONG),LONG\n  END\nTestSort PROCEDURE(LONG n)\n  CODE\n  Q:G.D = 3\n  Q:E = 1\n  ADD(Q)\n  Q:G.D = 1\n  Q:E = 0\n  ADD(Q)\n  Q:G.D = 1\n  Q:E = 1\n  ADD(Q)\n  SORT(Q, +Q:G.D, -Q:E)\n  GET(Q, n)\n  RETURN(Q:G.D * 10 + Q:E)\n",
+    exec_procedure(Src, 'TestSort', [1], R1), check('SORT multi-key, record 1 = D1/E1', R1, 11),
+    exec_procedure(Src, 'TestSort', [2], R2), check('SORT multi-key, record 2 = D1/E0', R2, 10),
+    exec_procedure(Src, 'TestSort', [3], R3), check('SORT multi-key, record 3 = D3/E1', R3, 31).
+
 test_class_parse :-
     format("~nCLASS support tests:~n"),
     Src = "  PROGRAM\n  MAP\n    Demo PROCEDURE\n  END\nMyClass CLASS,TYPE\nX LONG\nY LONG\nInit PROCEDURE(LONG pX, LONG pY)\nGetSum PROCEDURE,LONG\n  END\n  CODE\n  Demo()\nDemo PROCEDURE\n  CODE\n  RETURN\nMyClass.Init PROCEDURE(LONG pX, LONG pY)\n  CODE\n  SELF.X = pX\n  SELF.Y = pY\nMyClass.GetSum PROCEDURE\n  CODE\n  RETURN SELF.X + SELF.Y\n",
@@ -2304,6 +2311,7 @@ main :-
     run_test(test_queue_delete),
     run_test(test_queue_free),
     run_test(test_queue_sort),
+    run_test(test_queue_sort_multi_key),
     % CLASS support
     run_test(test_class_parse),
     run_test(test_class_self_property),
