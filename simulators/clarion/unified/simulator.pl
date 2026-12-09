@@ -22,6 +22,7 @@
     exec_call/5,
     eval_expr_st/4,         % eval_expr_st(+Expr, +S0, -S, -Value)
     native_method/6,        % hook, see exec_method_call/6
+    unresolved_hook/3,      % exploration mode hook, see exec_user_call
     init_map_protos/3,      % init_map_protos(+MapDecls, +StateIn, -StateOut)
     init_procedures/3,      % init_procedures(+Procs, +StateIn, -StateOut)
     init_globals/3,          % init_globals(+GlobalDecls, +StateIn, -StateOut)
@@ -803,6 +804,30 @@ exec_accept_loop(Body, StateIn, StateOut, Control, _Phase) :-
             atom_concat('__CHOICE__', EqName, ChoiceKey),
             set_var(ChoiceKey, Index, State1, State2),
             exec_accept_loop(Body, State2, StateOut, Control, accepted)
+        ; Event = exec(Stmts) ->
+            % Run AST statements here, in the procedure's scope (e.g. do('Proc-Routine')): stands for
+            % code the real framework would run on an event, such as a derived ValueChanged method
+            exec_statements(Stmts, State1, State2, _),
+            exec_accept_loop(Body, State2, StateOut, Control, accepted)
+        ; Event = probe(Names) ->
+            % Print variables (a test/inspection aid; does not run the body)
+            forall(member(PN, Names),
+                   ( get_var(PN, State1, PV) -> format("  [PROBE ~w = ~q]~n", [PN, PV]) ; true )),
+            exec_accept_loop(Body, State1, StateOut, Control, accepted)
+        ; Event = event(Code, EqName) ->
+            % Generic event: EVENT() = Code, FIELD() = the control's equate (0 for none).
+            % Lets a caller raise any event with its real Clarion value.
+            get_vars(State1, Vars1),
+            ( memberchk(var(equate(EqName), EqVal0), Vars1) -> true ; EqVal0 = 0 ),
+            set_var('__ACCEPTED__', EqVal0, State1, StateE1),
+            set_var('__EVENT__', Code, StateE1, State2),
+            exec_statements(Body, State2, State3, BodyControl),
+            ( BodyControl = break
+            -> StateOut = State3, Control = normal
+            ; BodyControl = return(V)
+            -> StateOut = State3, Control = return(V)
+            ; exec_accept_loop(Body, State3, StateOut, Control, accepted)
+            )
         ; Event = accepted(EqName) ->
             % Accepted event — set __ACCEPTED__ to equate and __EVENT__ to EVENT:Accepted (1)
             ( get_var(equate(EqName), State1, EqVal) -> true ; EqVal = 0 ),
@@ -883,6 +908,9 @@ is_builtin(UName) :-
 % Built-ins read simple arguments themselves (some need the variable, not its
 % value). Anything that may contain a call is evaluated first.
 builtin_args(_, [], State, State, []).
+% SORT keys: the parser reads "-Key" as 0 - Key; keep it as a descending key, not a number
+builtin_args('SORT', [binop(-, number(0), var(Key))|Args], StateIn, StateOut, [neg(var(Key))|Args1]) :- !,
+    builtin_args('SORT', Args, StateIn, StateOut, Args1).
 builtin_args(UName, [Arg0|Args], StateIn, StateOut, [Arg1|Args1]) :-
     ( about_the_name(UName) -> Arg = Arg0 ; resolve_ref_arg(Arg0, StateIn, Arg) ),
     ( simple_arg(Arg)
@@ -927,8 +955,20 @@ exec_user_call(Name, Args, StateIn, StateOut, Result) :-
        exec_proc(Name, ProcName, Params, LocalVars, Body, Args, StateIn, StateOut, Result)
     ; is_external_proc(Name, StateIn)
     -> exec_external_stub(Name, Args, StateIn, StateOut, Result)
+    ; unresolved_hook_defined,
+      eval_method_args(Args, StateIn, StateOut, ArgVals),
+      unresolved_hook(Name, ArgVals, Result)
     ;  throw(error(undefined_procedure(Name), context(exec_call/5, 'Undefined procedure')))
     ).
+
+% Exploration mode (off unless a caller defines it): a call to a procedure that is neither
+% defined nor declared is passed to unresolved_hook(Name, ArgValues, Result) instead of
+% raising undefined_procedure. The hook should log the call; a made-up result can hide
+% what the real procedure does, so this is for finding a form's dependencies.
+:- multifile unresolved_hook/3.
+:- dynamic unresolved_hook/3.
+unresolved_hook_defined :- clause(unresolved_hook(_, _, _), _), !.
+
 
 % get_proc/3 without the message when there is none
 find_proc(Name, State, Proc) :-
@@ -1160,7 +1200,7 @@ exec_external_stub('MemCopy', [DestExpr, SrcExpr, _LenExpr], StateIn, StateOut, 
     eval_full_expr(SrcExpr, State1, StateOut, _SrcAddr).
 
 exec_external_stub(Name, Args, StateIn, StateOut, Result) :-
-    eval_args(Args, StateIn, StateOut, ArgVals),
+    eval_method_args(Args, StateIn, StateOut, ArgVals),   % a FILE/QUEUE name is a reference
     % Look up the MAP prototype for return type info
     ( get_map_proto(Name, StateIn, Proto)
     -> ( Proto = external_proc(_, ModName, _, RetType, _)
@@ -1281,7 +1321,7 @@ exec_method_call(ObjName, MethodName, Args, StateIn, StateOut, Result) :-
     Instance = instance(ClassName, _),
     find_method_impl(ClassName, MethodName, StateIn, MethodImpl),
     MethodImpl = method_impl(ImplClass, MethodName, Params, LocalVars, code(Body)),
-    eval_args(Args, StateIn, ArgState, ArgVals),
+    eval_method_args(Params, Args, StateIn, ArgState, ArgVals),
     % Trace: method entry
     ( is_tracing
     -> trace_method_enter(ObjName, MethodName, ArgVals),
@@ -1302,6 +1342,24 @@ exec_method_call(ObjName, MethodName, Args, StateIn, StateOut, Result) :-
     ;  true
     ),
     leave_method(Params, LocalVars, ArgState, State4, StateOut).
+
+% Method arguments. A FILE or QUEUE name is passed as a file reference (as for
+% procedure calls); a plain name given for a *T parameter is an alias, so the method
+% writes the caller's variable (a method sees its caller's variables, so no
+% visibility check is needed). Any other argument is evaluated.
+eval_method_args(Args, S0, S, Vals) :- eval_method_args([], Args, S0, S, Vals).
+
+eval_method_args(_, [], S, S, []).
+eval_method_args(Params0, [Arg|Args], S0, S, [Val|Vals]) :-
+    ( Params0 = [Param|Params] -> true ; Param = none, Params = [] ),
+    (   Arg = var(Name), file_ref_target(Name, S0, File)
+    ->  Val = ref(file(File)), S1 = S0
+    ;   Param \== none, ref_param(Param, _), Arg = var(Name),
+        alias_target(Name, S0, Target)
+    ->  Val = alias(Target), S1 = S0
+    ;   eval_args([Arg], S0, S1, [Val])
+    ),
+    eval_method_args(Params, Args, S1, S, Vals).
 
 % A method's parameters and locals must not write through an alias of the same
 % name in its caller, and Name# variables start afresh.
