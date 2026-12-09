@@ -32,6 +32,7 @@ check(Label, Got, Expected) :-
 
 :- use_module(library(process)).
 :- include(test_fidelity).
+:- include(test_parse_coverage).
 
 %------------------------------------------------------------
 % Parser Tests (via bridge)
@@ -1094,7 +1095,7 @@ test_sub :-
 test_left :-
     Src = "  MEMBER()\n  MAP\n    TestLeft(),LONG\n  END\nTestLeft PROCEDURE()\nS CSTRING(20)\n  CODE\n  S = LEFT('  hello')\n  RETURN(LEN(S))\n",
     exec_procedure(Src, 'TestLeft', [], R),
-    check('LEFT(  hello) len=5', R, 5).
+    check('LEFT(  hello) keeps the length', R, 7).
 
 %------------------------------------------------------------
 % Math Builtin Tests
@@ -1634,7 +1635,7 @@ test_like_decl :-
     check('LIKE local exec B=5 -> 6', R, 6),
     QSrc = "  MEMBER()\nQ QUEUE\nId LIKE(X:Id)\nName STRING('abc')\n  END\n",
     parse_clarion(QSrc, program(_, _, QG, _, _)),
-    ( QG = [queue('Q', [field('Id', like('X:Id', [])), field('Name', string(3))])] -> QOk = ok ; QOk = QG ),
+    ( QG = [queue('Q', [field('Id', like('X:Id', [])), field_init('Name', string(3), abc)])] -> QOk = ok ; QOk = QG ),
     check('LIKE and STRING(init) fields in QUEUE', QOk, ok).
 
 test_string_equate :-
@@ -2413,6 +2414,7 @@ main :-
     % Language semantics
     run_test(test_fidelity),
     run_test(test_fidelity_calls),
+    run_test(test_parse_coverage),
     run_test(test_fidelity_stubs),
     run_test(test_fidelity_any_directory),
     run_test(test_short_circuit_null_equates),

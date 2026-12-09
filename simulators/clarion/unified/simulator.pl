@@ -38,6 +38,7 @@
 :- use_module(simulator_control).
 :- use_module(execution_tracer).
 :- use_module(clarion_types).
+:- use_module(clarion_arrays).
 :- use_module(library(assoc)).
 
 :- discontiguous exec_statement/4.
@@ -153,6 +154,9 @@ init_globals([group(Name, Prefix, Fields)|Rest], StateIn, StateOut) :-
 init_globals([group(Name, Fields)|Rest], StateIn, StateOut) :-
     init_group(Name, '', Fields, StateIn, State1),
     init_globals(Rest, State1, StateOut).
+init_globals([group_init(Name, Field, Value)|Rest], StateIn, StateOut) :-
+    assign_member(Name, Field, Value, StateIn, State1),
+    init_globals(Rest, State1, StateOut).
 init_globals([queue(Name, Fields)|Rest], StateIn, StateOut) :-
     init_globals([queue(Name, '', Fields)|Rest], StateIn, StateOut).
 init_globals([queue(Name, Prefix, Fields)|Rest], StateIn, StateOut) :-
@@ -245,9 +249,10 @@ init_file(Name, Attrs, Contents, StateIn, StateOut) :-
     create_empty_buffer(Fields, Buffer),
     FileState = file_state(Name, Prefix, Keys, Fields, [], Buffer, -1, false),
     set_file_state(Name, FileState, StateIn, State1),
-    set_var(file_driver(Name), Driver, State1, State2),
+    ( member(name(FileName), Attrs) -> set_var(file_name(Name), FileName, State1, State2) ; State2 = State1 ),
+    set_var(file_driver(Name), Driver, State2, State3),
     ( memberchk(groups(Groups), Attrs) -> true ; Groups = [] ),
-    bind_raw(file_groups(Name), Groups, State2, StateOut).
+    bind_raw(file_groups(Name), Groups, State3, StateOut).
 
 extract_keys([], []).
 extract_keys([key(KeyName, KeyFields, Attrs)|Rest],
@@ -374,25 +379,50 @@ assign_element(ArrayName, Index, Value0, StateIn, StateOut) :-
     ;  Value = Value0
     ),
     get_var(ArrayName, StateIn, ArrayVal),
-    ( ArrayVal = array(Elements)
-    -> Idx is Index - 1,
-       set_array_element(Idx, Value, Elements, NewElements),
-       set_var(ArrayName, array(NewElements), StateIn, StateOut)
+    ( ArrayVal = array(_, _, _)
+    -> array_write(ArrayName, ArrayVal, Index, Value, NewArray),
+       set_var(ArrayName, NewArray, StateIn, StateOut)
+    ; is_text(ArrayVal)                  % S[i] = character
+    -> assign_slice(ArrayName, Index, Index, Value0, StateIn, StateOut)
     ;  set_var(ArrayName, Value, StateIn, StateOut)
     ).
+
+% S[a:b] = Expr
+exec_statement(slice_assign(Name, FromExpr, ToExpr, Expr), StateIn, StateOut, normal) :- !,
+    eval_full_expr(FromExpr, StateIn, State1, From),
+    eval_full_expr(ToExpr, State1, State2, To),
+    eval_full_expr(Expr, State2, State3, Value),
+    assign_slice(Name, From, To, Value, State3, StateOut).
+
+assign_slice(Name, From, To, Value, StateIn, StateOut) :-
+    get_var(Name, StateIn, Text),
+    replace_slice(Text, From, To, Value, NewText),
+    set_var(Name, NewText, StateIn, StateOut).
+
+% A[i] op= Expr (the index is evaluated once)
+exec_statement(array_update(Name, IndexExpr, Field, Op, Expr), StateIn, StateOut, normal) :- !,
+    eval_full_expr(IndexExpr, StateIn, State1, Index),
+    ( Field == none
+    -> Read = array_access(Name, number(Index)), Write = array_assign(Name, number(Index), evaluated(New))
+    ;  Read = array_field_access(Name, number(Index), Field),
+       Write = array_field_assign(Name, number(Index), Field, evaluated(New))
+    ),
+    eval_full_expr(Read, State1, State2, Old),
+    eval_full_expr(Expr, State2, State3, Value),
+    eval_binop(Op, Old, Value, New),
+    exec_statement(Write, State3, StateOut, normal).
 
 % A[i].Field = Expr — only when the element is a GROUP value; otherwise warn and skip
 exec_statement(array_field_assign(ArrayName, IndexExpr, Field, Expr), StateIn0, StateOut, normal) :- !,
     eval_full_expr(IndexExpr, StateIn0, StateIn1, Index),
     eval_full_expr(Expr, StateIn1, StateIn, Value),
-    Idx is Index - 1,
-    (   get_var(ArrayName, StateIn, array(Elements)),
-        simulator_eval:get_array_element(Idx, Elements, Elem),
+    (   get_var(ArrayName, StateIn, Array),
+        array_element(Array, Index, Elem),
         ( Elem = group_val(P, Fields, Values) -> NewElem = group_val(P, Fields, NewValues)
         ; Elem = group_val(Fields, Values) -> NewElem = group_val(Fields, NewValues) )
     ->  set_group_field(Field, Value, Fields, Values, NewValues),
-        set_array_element(Idx, NewElem, Elements, NewElements),
-        set_var(ArrayName, array(NewElements), StateIn, StateOut)
+        set_array_element(Array, Index, NewElem, NewArray),
+        set_var(ArrayName, NewArray, StateIn, StateOut)
     ;   format(user_error, "Warning: ~w[~w] is not a GROUP element; ~w not assigned~n",
                [ArrayName, Index, Field]),
         StateOut = StateIn
@@ -455,16 +485,25 @@ exec_statement(loop(Body), StateIn, StateOut, Control) :- !,
     ;  true
     ).
 
-exec_statement(loop_to(Var, FromExpr, ToExpr, Body), StateIn0, StateOut, Control) :- !,
+exec_statement(loop_to(Var, FromExpr, ToExpr, Body), StateIn, StateOut, Control) :- !,
+    exec_statement(loop_to(Var, FromExpr, ToExpr, number(1), Body), StateIn, StateOut, Control).
+exec_statement(loop_times(CountExpr, Body), StateIn, StateOut, Control) :- !,
+    eval_full_expr(CountExpr, StateIn, State1, Count0),
+    to_number(Count0, Count),
+    exec_loop_times(Count, Body, State1, StateOut, Control).
+exec_statement(loop_to(Var, FromExpr, ToExpr, StepExpr, Body), StateIn0, StateOut, Control) :- !,
     eval_full_expr(FromExpr, StateIn0, StateIn1, From),
-    eval_full_expr(ToExpr, StateIn1, StateIn, To),
+    eval_full_expr(ToExpr, StateIn1, StateIn2, To),
+    eval_full_expr(StepExpr, StateIn2, StateIn, Step0),
+    to_number(Step0, Step),
+    ( Step =:= 0 -> throw(error(loop_step_zero(Var), context(exec_statement/4, 'LOOP ... BY 0 never ends'))) ; true ),
     ( is_tracing
     -> trace_loop_start(loop_to, info{var: Var, from: From, to: To}),
        add_graph_node(loop, loop{type: loop_to, var: Var, from: From, to: To}, _)
     ;  true
     ),
     set_var(Var, From, StateIn, State1),
-    exec_loop_to(Var, To, Body, State1, StateOut, Control),
+    exec_loop_to(Var, To, Step, Body, State1, StateOut, Control),
     ( is_tracing
     -> trace_loop_end(loop_to, Control)
     ;  true
@@ -574,15 +613,18 @@ eval_full_expr(ref_eq(A, B), StateIn, StateOut, Result) :- !,
     ( VA == VB -> Result = 1 ; Result = 0 ).
 % Omitted call argument f(, a): passed through as the atom 'omitted'
 eval_full_expr(omitted, State, State, omitted) :- !.
+eval_full_expr(slice(Name, FromExpr, ToExpr), StateIn, StateOut, Value) :- !,
+    eval_full_expr(FromExpr, StateIn, State1, From),
+    eval_full_expr(ToExpr, State1, StateOut, To),
+    eval_expr(slice(Name, number(From), number(To)), StateOut, Value).
 eval_full_expr(array_access(ArrayName, IndexExpr), StateIn, StateOut, Value) :- !,
     eval_full_expr(IndexExpr, StateIn, StateOut, Index),
     eval_expr(array_access(ArrayName, number(Index)), StateOut, Value).
 % A[i].Field — field of a GROUP array element (0 if the element is not a group)
 eval_full_expr(array_field_access(ArrayName, IndexExpr, Field), StateIn, State, Value) :- !,
     eval_full_expr(IndexExpr, StateIn, State, Index),
-    ( get_var(ArrayName, State, array(Elements)),
-      Idx is Index - 1,
-      simulator_eval:get_array_element(Idx, Elements, Elem),
+    ( get_var(ArrayName, State, Array),
+      array_element(Array, Index, Elem),
       ( Elem = group_val(_, Fields, Values) ; Elem = group_val(Fields, Values) )
     -> get_group_field(Field, Fields, Values, Value)
     ;  Value = 0
@@ -621,18 +663,34 @@ exec_loop_infinite(Body, StateIn, StateOut, Control) :-
     ; exec_loop_infinite(Body, State1, StateOut, Control)
     ).
 
-exec_loop_to(Var, To, Body, StateIn, StateOut, Control) :-
+exec_loop_to(Var, To, Step, Body, StateIn, StateOut, Control) :-
     get_var(Var, StateIn, Current),
-    ( Current > To
+    ( loop_done(Step, Current, To)
     -> StateOut = StateIn, Control = normal
     ;  exec_statements(Body, StateIn, State1, BodyControl),
-       ( BodyControl = break -> StateOut = State1, Control = normal
-       ; BodyControl = exit -> StateOut = State1, Control = exit
-    ; BodyControl = return -> StateOut = State1, Control = return
-       ; BodyControl = return(V) -> StateOut = State1, Control = return(V)
-       ; Next is Current + 1,
-         set_var(Var, Next, State1, State2),
-         exec_loop_to(Var, To, Body, State2, StateOut, Control)
+       ( loop_exit(BodyControl, Control0)
+       -> StateOut = State1, Control = Control0
+       ;  Next is Current + Step,
+          set_var(Var, Next, State1, State2),
+          exec_loop_to(Var, To, Step, Body, State2, StateOut, Control)
+       )
+    ).
+
+loop_done(Step, Current, To) :- ( Step < 0 -> Current < To ; Current > To ).
+
+loop_exit(break, normal).
+loop_exit(exit, exit).
+loop_exit(return, return).
+loop_exit(return(V), return(V)).
+
+exec_loop_times(N, Body, StateIn, StateOut, Control) :-
+    ( N < 1
+    -> StateOut = StateIn, Control = normal
+    ;  exec_statements(Body, StateIn, State1, BodyControl),
+       ( loop_exit(BodyControl, Control0)
+       -> StateOut = State1, Control = Control0
+       ;  N1 is N - 1,
+          exec_loop_times(N1, Body, State1, StateOut, Control)
        )
     ).
 
@@ -827,7 +885,7 @@ exec_accept_loop(Body, StateIn, StateOut, Control, _Phase) :-
 exec_call(Name, Args, StateIn, StateOut, Result) :-
     % Clarion is case-insensitive; builtins are registered UPPERCASE
     upcase_atom(Name, UName),
-    ( \+ is_builtin(UName)
+    ( ( \+ is_builtin(UName) ; own_procedure(Name, Args, StateIn) )
     -> exec_user_call(Name, Args, StateIn, StateOut, Result)
     ; builtin_args(UName, Args, StateIn, State1, BuiltinArgs),
       builtin_call(UName, BuiltinArgs, State1, StateOut, Result)
@@ -837,6 +895,12 @@ exec_call(Name, Args, StateIn, StateOut, Result) :-
     ; length(Args, Arity),
       throw(error(builtin_failed(UName, Arity), context(exec_call/5, 'Built-in cannot handle these arguments')))
     ).
+
+% The program's own procedure hides a built-in of that name (Add(1, 2)), except
+% where the built-in is meant: ADD(File).
+own_procedure(Name, Args, State) :-
+    find_proc(Name, State, _),
+    \+ ( Args = [var(First)|_], file_ref_target(First, State, _) ).
 
 is_builtin(UName) :-
     clause(simulator_builtins:builtin_call(UName, _, _, _, _), _), !.
@@ -971,14 +1035,18 @@ leave_frame(CallState, Inner, StateOut) :-
     memberchk(var('$frame', frame(InnerKeys, Shadowed)), InnerVars),
     vars_assoc(InnerVars, InnerAssoc),
     vars_assoc(Shadowed, ShadowAssoc),
-    % Names the callee made up itself are dropped
-    findall(var(Key, Value),
-            ( member(var(Key, _), GlobalsBefore),
-              ( key_in(Key, InnerKeys)
+    % Names the callee made up itself are dropped. (Not findall/3: it would
+    % copy every array on every return.)
+    foldl([var(Key, _), G0, G]>>
+          (   ( key_in(Key, InnerKeys)
               -> get_assoc(Key, ShadowAssoc, Value)
               ;  get_assoc(Key, InnerAssoc, Value)
-              ) ),
-            Globals),
+              )
+          ->  G = [var(Key, Value)|G0]
+          ;   G = G0
+          ),
+          GlobalsBefore, [], GlobalsRev),
+    reverse(GlobalsRev, Globals),
     CallerFrame = frame(CallerKeys, Locals),
     ( CallerKeys == none
     -> Vars = Globals
@@ -1310,13 +1378,12 @@ leave_method(Params, LocalVars, Before, Inner, StateOut) :-
     get_vars(Before, VarsBefore),
     get_vars(Inner, VarsInner),
     vars_assoc(VarsInner, InnerAssoc),
-    findall(var(Key, Value),
-            ( member(var(Key, Value0), VarsBefore),
-              ( \+ key_in(Key, Keys), get_assoc(Key, InnerAssoc, Value1)
-              -> Value = Value1
-              ;  Value = Value0
-              ) ),
-            Vars),
+    maplist([var(Key, Value0), var(Key, Value)]>>
+            ( \+ key_in(Key, Keys), get_assoc(Key, InnerAssoc, Value1)
+            -> Value = Value1
+            ;  Value = Value0
+            ),
+            VarsBefore, Vars),
     get_self(Before, Self),
     replace_vars(Vars, Inner, State1),
     set_self(Self, State1, StateOut).
@@ -1360,16 +1427,12 @@ get_group_field(FieldName, _, _, 0) :-
 % Array Element Helpers
 %------------------------------------------------------------
 
-set_array_element(0, Value, [_|Rest], [Value|Rest]) :- !.
-set_array_element(Idx, Value, [H|T], [H|NewT]) :-
-    Idx > 0,
-    Idx1 is Idx - 1,
-    set_array_element(Idx1, Value, T, NewT).
-set_array_element(Idx, Value, [], NewList) :-
-    Idx >= 0,
-    length(Padding, Idx),
-    maplist(=(0), Padding),
-    append(Padding, [Value], NewList).
+array_write(Name, Array, Index, Value, NewArray) :-
+    ( set_array_element(Array, Index, Value, NewArray0)
+    -> NewArray = NewArray0
+    ;  array_size(Array, Size),
+       throw(error(index_out_of_range(Name, Index, Size), context(array_write/5, 'Write outside the array')))
+    ).
 
 %------------------------------------------------------------
 % Tracing Helpers
