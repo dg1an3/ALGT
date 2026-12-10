@@ -13,6 +13,7 @@
 
 :- set_prolog_flag(double_quotes, codes).
 :- use_module(library(option), [option/3]).
+:- use_module(library(dcg/basics), [string_without//2]).
 :- use_module(clarion_preproc, [preprocess_codes/4]).
 :- discontiguous top_decl_item//1.
 :- discontiguous statement//1.
@@ -193,10 +194,8 @@ top_decl_item(include_skipped) -->
     kw("INCLUDE"), ws, "(", include_args, ")",
     include_tail.
 % Not star//2: that skips whitespace (newlines too) between items and would eat the next lines.
-include_args --> [C], { C \== 41, C \== 10 }, !, include_args.
-include_args --> [].
-include_tail --> [C], { C \== 10, C \== 13 }, !, include_tail.
-include_tail --> [].
+include_args --> string_without(`)\n`, _).
+include_tail --> string_without(`\n\r`, _).
 
 top_decl_item(file(Name, Prefix, Attrs, Fields)) -->
     word(Name), ws, kw("FILE"), ws, !,
