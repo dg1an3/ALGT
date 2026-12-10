@@ -185,6 +185,16 @@ top_decls(Files, Groups, Globals) -->
 
 % FILE declaration
 % The label may be a keyword (e.g. a FILE named Prompt or Queue)
+% INCLUDE('file'[,'section'])[,ONCE] at module level: the file is not available, skip it
+top_decl_item(include_skipped) -->
+    kw("INCLUDE"), ws, "(", include_args, ")",
+    include_tail.
+% Not star//2: that skips whitespace (newlines too) between items and would eat the next lines.
+include_args --> [C], { C \== 41, C \== 10 }, !, include_args.
+include_args --> [].
+include_tail --> [C], { C \== 10, C \== 13 }, !, include_tail.
+include_tail --> [].
+
 top_decl_item(file(Name, Prefix, Attrs, Fields)) -->
     word(Name), ws, kw("FILE"), ws, !,
     file_attrs(Attrs0, Prefix), ws,
@@ -537,6 +547,8 @@ use_ref(equate(Name)) --> "?", callable_name(Name).
 use_ref(var(Name)) --> ident(Name).
 
 partition_decls([], [], [], []).
+partition_decls([include_skipped|Is], Fs, Gs, Vs) :- !,
+    partition_decls(Is, Fs, Gs, Vs).
 partition_decls([file(N,P,A,F)|Is], [file(N,P,A,F)|Fs], Gs, Vs) :-
     partition_decls(Is, Fs, Gs, Vs).
 partition_decls([group(N,P,F)|Is], Fs, [group(N,P,F)|Gs], Vs) :-
@@ -1084,7 +1096,14 @@ statement(return) -->
 
 % SELF.Prop = Expr (self property assignment)
 statement(self_assign(Prop, Expr)) -->
-    kw("SELF"), ws, ".", ws, word(Prop), ws, "=", ws, expr(Expr).
+    kw("SELF"), ws, ".", ws, word(P1), self_member_rest(P1, Prop), ws, "=", ws, expr(Expr).
+
+% Target :=: Source (assign a group/queue buffer field by field, matching names)
+statement(assign_by_name(Target, Source)) -->
+    ident_or_self(Target), ws, ":=:", ws, ident_or_self(Source).
+
+ident_or_self(Name) --> kw("SELF"), ws, ".", ws, word(P1), self_member_rest(P1, P), { atom_concat('SELF.', P, Name) }, !.
+ident_or_self(Name) --> ident(Name).
 
 % SELF.Method(Args) (self method call)
 statement(self_call(Method, Args)) -->
@@ -1315,7 +1334,8 @@ primary(self_call(Method, Args)) -->
 
 % SELF.Prop (self property access in expressions)
 primary(self_access(Prop)) -->
-    kw("SELF"), ws, ".", ws, word(Prop), !.
+    kw("SELF"), ws, ".", ws, word(P1), self_member_rest(P1, Prop), !.
+
 
 % PARENT.Method(Args) (parent method call in expressions)
 primary(parent_call(Method, Args)) -->
@@ -1326,6 +1346,11 @@ primary(parent_call(Method, Args)) -->
 primary(method_call(Obj, Method, Args)) -->
     word(Obj), { \+ is_keyword(Obj) },
     ".", method_name(Method), ws, "(", ws, expr_list(Args), ws, ")", !.
+
+% Prefix:Name.Method(Args) in an expression: method call on a colon-named instance (L:ADOCmd.ExecScalarQuery(...))
+primary(method_call(Obj, Method, Args)) -->
+    ident(Full), { sub_atom(Full, _, _, _, ':'), split_last_dot(Full, Obj, Method) },
+    ws, "(", ws, expr_list(Args), ws, ")", !.
 
 primary(call(Name, Args)) -->
     callable_name(Name), ws, "(", ws, expr_list(Args), ws, ")", !.
@@ -1339,6 +1364,14 @@ primary(array_ref(Name, Index)) -->
 primary(var(Name)) --> ident(Name), !.
 primary(var(Name)) --> kw_name_arg(Name), !.   % add(Prompt), Lookup(Queue, ...)
 primary(E)         --> "(", ws, expr(E), ws, ")".
+
+% Further .Member parts of SELF.Queue.Field (no whitespace before the dot, so a
+% dot terminator on the next line is not consumed). Joined as 'Queue.Field'.
+self_member_rest(Acc, Prop) -->
+    ".", word(Next), !,
+    { atomic_list_concat([Acc, '.', Next], Acc2) },
+    self_member_rest(Acc2, Prop).
+self_member_rest(Prop, Prop) --> [].
 
 % Hand-rolled expr_list: supports expr_or_omit for omitted args
 expr_list([E|Es]) --> expr(E), ws, expr_list_rest(Es).

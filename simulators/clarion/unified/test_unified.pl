@@ -980,6 +980,32 @@ test_class_inheritance :-
     exec_procedure(Src, 'TestInherit', [], R),
     check('Inheritance: SetX(10)+SetY(20)=30', R, 30).
 
+test_class_self_method_call :-
+    % SELF.Method() as a statement and inside an expression; the callee's effects are kept
+    Src = "  MEMBER()\nCounter CLASS,TYPE\nValue LONG\nBump PROCEDURE\nTwice PROCEDURE,LONG\nRunIt PROCEDURE,LONG\n  END\n  MAP\n    TestSelfCall(),LONG\n  END\nTestSelfCall PROCEDURE\nc Counter\n  CODE\n  RETURN(c.RunIt())\nCounter.Bump PROCEDURE\n  CODE\n  SELF.Value = SELF.Value + 1\nCounter.Twice PROCEDURE\n  CODE\n  SELF.Bump()\n  SELF.Bump()\n  RETURN SELF.Value\nCounter.RunIt PROCEDURE\n  CODE\n  SELF.Bump()\n  RETURN SELF.Twice() * 10 + SELF.Value\n",
+    exec_procedure(Src, 'TestSelfCall', [], R),
+    check('SELF.Method() statement and expression: Twice()=3, Value=3', R, 33).
+
+test_self_member_chain_parse :-
+    % SELF.Queue.Field (a member of a class-member queue), :=: and a module-level INCLUDE ... ,ONCE
+    Src = "  MEMBER('X.clw')\n  include('DEFS.inc'),once\n  MAP\n  END\nC.M PROCEDURE()\n  CODE\n  SELF.Q.F = SELF.Q.G + 1\n  SELF.Q :=: Other\n  sort(SELF.Q,-SELF.Q.F)\n",
+    parse_clarion(Src, AST),
+    AST = program(_, _, _, _, [procedure('C.M', _, _, _, Body)]),
+    Body = [self_assign('Q.F', add(self_access('Q.G'), lit(1))), assign_by_name('SELF.Q', 'Other'), call(sort, _)],
+    check('SELF.Q.F chain, :=: and INCLUDE ,ONCE parse', ok, ok).
+
+test_colon_instance_method_in_expression :-
+    % L:Obj.Method(...) inside an expression (the instance label has a prefix)
+    Src = "  MEMBER()\nCnt CLASS,TYPE\nN LONG\nGet PROCEDURE(LONG a),LONG\n  END\n  MAP\n    TestColonCall(),LONG\n  END\nTestColonCall PROCEDURE\nL:Obj Cnt\nL:R LONG\n  CODE\n  L:R = L:Obj.Get(4) + 1\n  RETURN(L:R)\nCnt.Get PROCEDURE(LONG a)\n  CODE\n  RETURN(a * 10)\n",
+    exec_procedure(Src, 'TestColonCall', [], R),
+    check('L:Obj.Get(4) + 1 in an expression', R, 41).
+
+test_key_qualified_by_file_label :-
+    % Clarion accepts the file's own label as the key qualifier: Queue:By_ID with PRE(QUE)
+    Src = "  MEMBER()\nQueue FILE,DRIVER('MEMORY'),PRE(QUE)\nBy_ID KEY(QUE:ID),NOCASE\nRecord RECORD\nID LONG\nV LONG\n  END\n  END\n  MAP\n    TestFileKey(),LONG\n  END\nTestFileKey PROCEDURE\n  CODE\n  OPEN(Queue)\n  CLEAR(Queue)\n  QUE:ID = 7\n  QUE:V = 70\n  ADD(Queue)\n  CLEAR(Queue)\n  QUE:ID = 7\n  GET(Queue, Queue:By_ID)\n  RETURN(QUE:V)\n",
+    exec_procedure(Src, 'TestFileKey', [], R),
+    check('GET(Queue, Queue:By_ID) finds the row', R, 70).
+
 test_class_parent_call :-
     Src = "  MEMBER()\nBase CLASS,TYPE\nX LONG\nInit PROCEDURE(LONG pX)\n  END\nChild CLASS(Base),TYPE\nY LONG\nInit PROCEDURE(LONG pX, LONG pY)\n  END\n  MAP\n    TestParent(),LONG\n  END\nTestParent PROCEDURE\nobj Child\n  CODE\n  obj.Init(10, 20)\n  RETURN(obj.X + obj.Y)\nBase.Init PROCEDURE(LONG pX)\n  CODE\n  SELF.X = pX\nChild.Init PROCEDURE(LONG pX, LONG pY)\n  CODE\n  PARENT.Init(pX)\n  SELF.Y = pY\n",
     exec_procedure(Src, 'TestParent', [], R),
@@ -2319,6 +2345,10 @@ main :-
     run_test(test_class_method_call),
     run_test(test_class_inheritance),
     run_test(test_class_parent_call),
+    run_test(test_class_self_method_call),
+    run_test(test_self_member_chain_parse),
+    run_test(test_colon_instance_method_in_expression),
+    run_test(test_key_qualified_by_file_label),
     run_test(test_class_virtual_method),
     % MAP prototype support
     run_test(test_map_proto_preserved),
