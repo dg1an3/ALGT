@@ -243,6 +243,19 @@ Found by a parse-coverage survey:
 - Numbers only: buffers, pointers and structures raise `NotImplementedError`.
 - A call the simulator cannot run stops the test. `--keep-going` returns 0 instead and always exits 1, because a check can pass by accident on that 0.
 
+### 19. INCLUDE and stub-file declarations
+- **`INCLUDE('file')[,ONCE]`** is expanded by the pre-pass when `parse_clarion(Src, AST, [include_dirs(Dirs)])` is given and the file is found in one of the directories (searched in order, exact file name). The file's lines replace the INCLUDE line, recursively; `ONCE` skips a repeat. Not expanded: an INCLUDE with a section name, a file that is not found, or any call without `include_dirs`. Line numbers after an expanded INCLUDE no longer match the original file.
+- **QUEUE attributes** (`QUEUE,TYPE`, `,PRE()`, `,THREAD`, ...) are accepted in any order; only PRE is kept.
+- **`GROUP,DIM(n)`** at module level parses; only one element is simulated.
+- **CLASS attributes** `MODULE('f')`, `LINK('f')`, `DLL()`, ... are accepted and ignored.
+- **MAP parameters** may be typed with a CLASS name (`*WinMgrClass w`, `<Cls c>`, as in procedure definitions), and `*SHORT[] A` (array by reference) is accepted in MAP and procedure parameters; the bound is not kept.
+- **`INCLUDE('file','Section')`** takes the lines after `SECTION('Section')` up to the next SECTION or the end of the file. File names are matched ignoring case (`Equates.clw` finds `equates.clw`). An INCLUDE that is not expanded (no `include_dirs`, or file/section not found) is skipped at module level, so the declarations after it still parse.
+- **`ITEMIZE[(n)][,PRE[(p)]]` ... `END`** gives auto-numbered equates (`Prefix:Name`; an explicit `EQUATE(k)` restarts at k). A bare `PRE` uses the block's label.
+- **Type-alias equates** (`SIGNED EQUATE(SHORT)`) parse as `equate(Name, type_alias(short))`; the bridge declares no variable for them.
+- **`APPLICATION(...)`** is declared like a WINDOW; a window whose controls the parser cannot read (menus, toolbars) is skipped to its END and bridged as `window(Name, Title, [], [])`.
+- **Locals:** instance declarations (`Name ClassName`) accept colon-qualified labels and must be on one line (so `Code` / `WinMgr.Init()` is not read as an instance); unnamed group fields accept an offset (`SHORT(?Ctl+POPUP:SUBSTART)`).
+- **Result:** a multi-file program (main, form, stub classes, stub functions) parses and bridges with `include_dirs([ProgramDir, SystemIncludeDir])`. Running such a form is not yet attempted.
+
 ### 6. ADDRESS/MemCopy simulation
 - `ADDRESS(var)` returns a unique deterministic ID per variable name (the upper-cased name as a base-256 number; see section 13)
 - `MemCopy` (via `MODULE('kernel32')`) is the one external that needs no stub: a no-op in the simulator since Clarion code uses direct GROUP field assignments for the actual data movement; MemCopy only matters for passing structs to external callers via pointer

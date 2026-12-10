@@ -280,9 +280,16 @@ bridge_globals([queue(Name, Prefix, Fields)|Rest], [queue(Name, Prefix, BridgedF
     warn_record_inits(Name, Fields),
     bridge_fields(Fields, BridgedFields),
     bridge_globals(Rest, VRest, Wins, Main).
+% A window whose body was skipped by the parser (menus, toolbars): declared without controls
+bridge_globals([window(Name, Title)|Rest], Vars,
+               [window(Name, Title, [], [])|WRest], Main) :- !,
+    bridge_globals(Rest, Vars, WRest, Main).
 bridge_globals([window(Name, Title, Attrs, Controls)|Rest], Vars,
                [window(Name, Title, Attrs, Controls)|WRest], Main) :-
     bridge_globals(Rest, Vars, WRest, Main).
+% A type alias (SIGNED EQUATE(SHORT)) declares no variable
+bridge_globals([equate(_, type_alias(_))|Rest], VRest, Wins, Main) :- !,
+    bridge_globals(Rest, VRest, Wins, Main).
 bridge_globals([equate(Name, Value)|Rest], [var(Name, Type, init(Value))|VRest], Wins, Main) :-
     equate_type(Value, Type),
     bridge_globals(Rest, VRest, Wins, Main).
