@@ -30,6 +30,7 @@
 
 :- use_module(library(assoc)).
 :- use_module(library(apply)).
+:- use_module(library(dcg/basics), [digit//1, digits//1]).
 
 :- set_prolog_flag(double_quotes, codes).
 
@@ -370,12 +371,9 @@ cmp_op(=)  --> "=".
 cmp_op(>)  --> ">".
 cmp_op(<)  --> "<".
 
-operand(num(N)) --> digits1(Ds), !, { number_codes(N, Ds) }.
+operand(num(N)) --> digit(D), digits(Ds), !, { number_codes(N, [D|Ds]) }.
 operand(name(A)) --> name_chars(Cs), { Cs \== [], atom_codes(A0, Cs), upcase_atom(A0, A) }.
 
-digits1([D|Ds]) --> [D], { code_type(D, digit) }, digits0(Ds).
-digits0([D|Ds]) --> [D], { code_type(D, digit) }, !, digits0(Ds).
-digits0([]) --> [].
 name_chars([C|Cs]) --> [C], { code_type(C, csym) ; C == 0': }, !, name_chars(Cs).
 name_chars([]) --> [].
 
