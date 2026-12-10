@@ -1347,7 +1347,7 @@ primary(method_call(Obj, Method, Args)) -->
     word(Obj), { \+ is_keyword(Obj) },
     ".", method_name(Method), ws, "(", ws, expr_list(Args), ws, ")", !.
 
-% Prefix:Name.Method(Args) in an expression: method call on a colon-named instance (L:ADOCmd.ExecScalarQuery(...))
+% Prefix:Name.Method(Args) in an expression: method call on a colon-named instance (L:Cmd.Execute(...))
 primary(method_call(Obj, Method, Args)) -->
     ident(Full), { sub_atom(Full, _, _, _, ':'), split_last_dot(Full, Obj, Method) },
     ws, "(", ws, expr_list(Args), ws, ")", !.
