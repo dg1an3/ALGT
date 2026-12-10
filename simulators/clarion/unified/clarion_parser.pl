@@ -13,7 +13,7 @@
 
 :- set_prolog_flag(double_quotes, codes).
 :- use_module(library(option), [option/3]).
-:- use_module(clarion_preproc, [preprocess_codes/3]).
+:- use_module(clarion_preproc, [preprocess_codes/4]).
 :- discontiguous top_decl_item//1.
 :- discontiguous statement//1.
 
@@ -84,12 +84,15 @@ parse_clarion(Source, AST) :-
 % parse_clarion(+Source, -AST, +Options)
 %   Options: defines(Pairs) — Name=Value pairs for COMPILE/OMIT conditions
 %            (undefined names are 0).
+%            include_dirs(Dirs) — directories searched for INCLUDE('file'); a
+%            found file is inlined (see clarion_preproc.pl).
 parse_clarion(Source, AST, Options) :-
     ( atom(Source) -> atom_codes(Source, Codes0)
     ; string_to_list(Source, Codes0)
     ),
     option(defines(Defines), Options, []),
-    preprocess_codes(Codes0, Defines, Codes),
+    option(include_dirs(IncDirs), Options, []),
+    preprocess_codes(Codes0, Defines, IncDirs, Codes),
     phrase(program(AST0), Codes),
     resolve_constants(AST0, AST).
 
@@ -212,12 +215,15 @@ top_decl_item(Queue) -->
 queue_term(Name, none, Fields, queue(Name, Fields)) :- !.
 queue_term(Name, Prefix, Fields, queue(Name, Prefix, Fields)).
 
-queue_attrs(Pre) --> ",", ws, kw("PRE"), ws, "(", ws,
-    ( ident(Pre) ; { Pre = none } ), ws,
-    ")", ws, queue_attrs_rest(_).
-queue_attrs(none) --> [].
-queue_attrs_rest(_) --> ",", ws, word(_), ws, queue_attrs_rest(_).
-queue_attrs_rest(done) --> [].
+% QUEUE attributes in any order, e.g. ,PRE(Q) ,TYPE ,THREAD ,NAME('x'). Only PRE is kept.
+queue_attrs(Pre) --> queue_attr_list(none, Pre).
+queue_attr_list(Pre0, Pre) --> ",", ws, queue_attr(Pre0, Pre1), ws, queue_attr_list(Pre1, Pre).
+queue_attr_list(Pre, Pre) --> [].
+queue_attr(_, Pre) --> kw("PRE"), ws, "(", ws,
+    ( ident(Pre) ; { Pre = none } ), ws, ")".
+queue_attr(Pre, Pre) --> word(_), ( ws, "(", star(attr_arg_char, _), ")" ; [] ).
+% a character inside an attribute's parenthesised argument (not nested)
+attr_arg_char(C) --> [C], { C \== 0'), C \== 0'\n }.
 
 % CLASS declaration: Name CLASS[(Parent)][,TYPE]
 top_decl_item(class(Name, Parent, Attrs, Members)) -->
@@ -287,6 +293,9 @@ class_attrs(Attrs) --> comma_attrs(class_attr, Attrs).
 
 class_attr(type) --> kw("TYPE").
 class_attr(virtual) --> kw("VIRTUAL").
+% MODULE('file'), LINK('file'[,flag]), DLL(flag), THREAD, NAME('x'), ...: accepted and ignored
+class_attr(other(Name)) --> word(Name),
+    ( ws, "(", star(attr_arg_char, _), ")" ; [] ).
 
 % CLASS members: properties (fields) and method declarations
 
@@ -721,6 +730,8 @@ group_local_attr_list([A|As]) --> group_local_attr(A), ws,
 group_local_attr(type) --> kw("TYPE").
 group_local_attr(pre(Pre)) --> kw("PRE"), ws, "(", ws, ( ident(Pre) ; { Pre = none } ), ws, ")".
 group_local_attr(over(Name)) --> kw("OVER"), ws, "(", ws, ident(Name), ws, ")".
+% DIM(n) on a GROUP: accepted, but only one element is simulated
+group_local_attr(dim(N)) --> kw("DIM"), ws, "(", ws, const_num(N), ws, ")".
 
 %% ==========================================================================
 %% MAP block
@@ -782,8 +793,12 @@ map_param(param(Name, ref(Type))) --> "*", ws, param_only_type(Type), ws, opt_id
 map_param(param(Name, any)) --> "?", ws, opt_ident(Name).
 map_param(param(Name, Type, optional)) --> "<", ws, type(Type), ws, opt_ident(Name), ws, ">".
 map_param(param(Name, ref(file))) --> "*", ws, kw("FILE"), ws, opt_ident(Name).
-map_param(param(Name, ref(Type))) --> "*", ws, type(Type), ws, opt_ident(Name).
+map_param(param(Name, ref(Type))) --> "*", ws, type(Type), ws, array_suffix, opt_ident(Name).
 map_param(param(Name, Type)) --> type(Type), ws, opt_ident(Name).
+% CLASS-typed parameters, as in proc_param//1: taken as ?, by reference for *Class
+map_param(param(Name, ref(any))) --> "*", ws, class_type_name, ws, opt_ident(Name).
+map_param(param(Name, any, optional)) --> "<", ws, class_type_name, ws, opt_ident(Name), ws, ">".
+map_param(param(Name, any)) --> class_type_name, ws, opt_ident(Name).
 
 opt_ident(Name) --> ident(Name), !.
 opt_ident(anonymous) --> [].
@@ -925,7 +940,8 @@ proc_param(param(Name, Type, optional)) --> "<", ws, type(Type), ws, ident(Name)
 % *FILE (a file passed by reference, e.g. DoAdd(*file P:File, ...)). Kept out
 % of type//1 so a FILE declaration is never read as a plain local variable.
 proc_param(param(Name, ref(file))) --> "*", ws, kw("FILE"), ws, ident(Name).
-proc_param(param(Name, ref(Type))) --> "*", ws, type(Type), ws, ident(Name).
+% *SHORT[] A: an array passed by reference. The element type is kept; the bound is not.
+proc_param(param(Name, ref(Type))) --> "*", ws, type(Type), ws, array_suffix, ident(Name).
 proc_param(param(Name, Type)) --> type(Type), ws, ident(Name).
 % A parameter typed with a CLASS name (Payload p, *PatientSetup ps, <Payload p>): taken as an
 % untyped ? parameter, by reference for *Class. Tried last so built-in types win.
@@ -934,6 +950,10 @@ proc_param(param(Name, any, optional)) --> "<", ws, class_type_name, ws, ident(N
 proc_param(param(Name, any)) --> class_type_name, ws, ident(Name).
 
 class_type_name --> word(W), { \+ is_keyword(W) }.
+
+% Optional [] after a by-reference array type (*SHORT[] A); the bound is not kept.
+array_suffix --> "[", ws, "]", !, ws.
+array_suffix --> [].
 
 
 % Types that only appear as (reference) parameters: *KEY, *GROUP, *QUEUE,

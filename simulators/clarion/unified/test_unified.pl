@@ -1623,6 +1623,28 @@ test_compile_omit :-
     length(N1, L1), length(N2, L2),
     check('preprocessor preserves line count', L2, L1).
 
+test_include_and_class_decls :-
+    format("~nINCLUDE and declaration tests:~n"),
+    tmp_file(clarion_include, Dir),
+    make_directory(Dir),
+    atomic_list_concat([Dir, '/Defs.inc'], Inc),
+    IncText = "!stub declarations\nSIT:Id  LONG(7)\nWaveQ  QUEUE,TYPE\nText  STRING(10)\n  END\nBox  GROUP,DIM(3)\nV  LONG\n  END\nHostC CLASS,TYPE,MODULE('X.clw'),LINK('X.clw')\nSetUp  PROCEDURE(*SHORT[] A, LONG n)\n  END\n",
+    setup_call_cleanup(open(Inc, write, Out), write(Out, IncText), close(Out)),
+    Src = "  MEMBER()\n  INCLUDE('Defs.inc'),ONCE\n  INCLUDE('Defs.inc'),ONCE\n  MAP\n    UseIt(*WaveQ q, *SHORT[] a),LONG\n  END\nF PROCEDURE()\n  CODE\n  RETURN(SIT:Id)\n",
+    parse_clarion(Src, program(_, Groups, Globals, Map, _), [include_dirs([Dir])]),
+    findall(x, member(global('SIT:Id', long, 7), Globals), Ids),
+    length(Ids, NIds),
+    check('INCLUDE inlines a file from include_dirs, once with ONCE', NIds, 1),
+    ( member(queue('WaveQ', _), Globals) -> Q = ok ; Q = Globals ),
+    check('QUEUE,TYPE accepted (attributes in any order)', Q, ok),
+    ( member(group('Box', _, _), Groups) -> Gr = ok ; Gr = Groups ),
+    check('GROUP,DIM(n) accepted', Gr, ok),
+    ( Map = [map_entry('UseIt', [param(_, ref(any)), param(_, ref(short))], long, _)] -> M = ok ; M = Map ),
+    check('MAP entry with *Class and *SHORT[] parameters', M, ok),
+    ( catch(parse_clarion(Src, _), _, fail) -> NoDirs = parsed ; NoDirs = not_parsed ),
+    check('INCLUDE is left for the parser without include_dirs', NoDirs, not_parsed),
+    delete_file(Inc), delete_directory(Dir).
+
 test_like_decl :-
     format("~nLIKE tests:~n"),
     Src = "  MEMBER()\nRec GROUP,PRE(REC)\nId LONG\n  END\nCopy:Record LIKE(Rec),PRE(CPY)\n  MAP\n    F(),LONG,C,NAME('F'),EXPORT\n  END\nF PROCEDURE()\nA LONG\nB LIKE(A)\nR LIKE(REC:Id),PRE(RR)\n  CODE\n  B = 5\n  RETURN(B + 1)\n",
@@ -2396,6 +2418,7 @@ main :-
     % Parse gaps
     run_test(test_compile_omit),
     run_test(test_like_decl),
+    run_test(test_include_and_class_decls),
     run_test(test_string_equate),
     run_test(test_string_init),
     run_test(test_omitted_first_arg),

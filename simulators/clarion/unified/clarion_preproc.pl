@@ -24,7 +24,8 @@
 %============================================================
 
 :- module(clarion_preproc, [
-    preprocess_codes/3        % preprocess_codes(+Codes, +Defines, -OutCodes)
+    preprocess_codes/3,       % preprocess_codes(+Codes, +Defines, -OutCodes)
+    preprocess_codes/4        % preprocess_codes(+Codes, +Defines, +IncludeDirs, -OutCodes)
 ]).
 
 :- use_module(library(assoc)).
@@ -33,7 +34,13 @@
 :- set_prolog_flag(double_quotes, codes).
 
 preprocess_codes(Codes, Defines, Out) :-
-    split_lines(Codes, Lines),
+    preprocess_codes(Codes, Defines, [], Out).
+
+% IncludeDirs: directories searched for INCLUDE('file') (see expand_includes/4).
+% With no directories, INCLUDE lines are left for the parser.
+preprocess_codes(Codes, Defines, IncludeDirs, Out) :-
+    split_lines(Codes, Lines0),
+    expand_includes(Lines0, IncludeDirs, [], Lines),
     process_lines(Lines, Defines, [], OutLines),
     join_lines(OutLines, Conditional),
     canonical_case(Conditional, Out).
@@ -151,6 +158,64 @@ join_lines([L], L) :- !.
 join_lines([L|Ls], Out) :-
     join_lines(Ls, Rest),
     append(L, [0'\n|Rest], Out).
+
+%------------------------------------------------------------
+% INCLUDE('file') / INCLUDE('file'),ONCE
+%
+% A line holding only an INCLUDE of a file that is found in one of the
+% IncludeDirs is replaced by that file's lines (recursively), as the
+% Clarion compiler does. ONCE skips a file that was already included.
+% Not expanded, and left for the parser: INCLUDE with a section name
+% ('file','Section'), a file that is not found, or any directory list
+% that is empty. Line numbers after an expanded INCLUDE no longer match
+% the original file.
+%------------------------------------------------------------
+
+expand_includes(Lines, [], _, Lines) :- !.
+expand_includes(Lines, Dirs, Seen, Out) :-
+    expand_includes_(Lines, Dirs, Seen, _, Out).
+
+expand_includes_([], _, Seen, Seen, []).
+expand_includes_([Line|Rest], Dirs, Seen0, Seen, Out) :-
+    (   include_line(Line, File, Once),
+        include_path(File, Dirs, Path)
+    ->  (   Once == true, memberchk(Path, Seen0)
+        ->  blank_line(Line, Blank),
+            Out = [Blank|Out1], Seen1 = Seen0
+        ;   read_file_to_codes(Path, Codes, []),
+            split_lines(Codes, Inc0),
+            expand_includes_(Inc0, Dirs, [Path|Seen0], Seen1, Inc),
+            append(Inc, Out1, Out)
+        )
+    ;   Out = [Line|Out1], Seen1 = Seen0
+    ),
+    expand_includes_(Rest, Dirs, Seen1, Seen, Out1).
+
+% include_line(+Line, -FileAtom, -Once)
+include_line(Line, File, Once) :-
+    phrase(( inc_ws, inc_kw, inc_ws, "(", inc_ws, "'", inc_name(Cs), "'", inc_ws, ")",
+             inc_once(Once), inc_ws, inc_comment ), Line),
+    atom_codes(File, Cs).
+
+inc_kw --> [C1,C2,C3,C4,C5,C6,C7], { maplist(upcase_code, [C1,C2,C3,C4,C5,C6,C7], "INCLUDE") }.
+inc_ws --> [C], { C == 0' ; C == 0'\t ; C == 0'\r }, !, inc_ws.
+inc_ws --> [].
+inc_name([C|Cs]) --> [C], { C \== 0'\' }, !, inc_name(Cs).
+inc_name([]) --> [].
+inc_once(true) --> inc_ws, ",", inc_ws, [A,B,C,D], { maplist(upcase_code, [A,B,C,D], "ONCE") }, !.
+inc_once(false) --> [].
+inc_comment --> "!", !, inc_rest.
+inc_comment --> [].
+inc_rest --> [_], !, inc_rest.
+inc_rest --> [].
+
+upcase_code(C, U) :- ( C >= 0'a, C =< 0'z -> U is C - 32 ; U = C ).
+
+include_path(File, Dirs, Path) :-
+    member(Dir, Dirs),
+    atomic_list_concat([Dir, '/', File], Path0),
+    exists_file(Path0), !,
+    absolute_file_name(Path0, Path).
 
 blank_line(Line, Blank) :-                 % keep a trailing \r for CRLF files
     ( append(_, [0'\r], Line) -> Blank = [0'\r] ; Blank = [] ).

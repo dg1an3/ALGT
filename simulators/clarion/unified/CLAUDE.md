@@ -243,6 +243,14 @@ Found by a parse-coverage survey:
 - Numbers only: buffers, pointers and structures raise `NotImplementedError`.
 - A call the simulator cannot run stops the test. `--keep-going` returns 0 instead and always exits 1, because a check can pass by accident on that 0.
 
+### 19. INCLUDE and stub-file declarations
+- **`INCLUDE('file')[,ONCE]`** is expanded by the pre-pass when `parse_clarion(Src, AST, [include_dirs(Dirs)])` is given and the file is found in one of the directories (searched in order, exact file name). The file's lines replace the INCLUDE line, recursively; `ONCE` skips a repeat. Not expanded: an INCLUDE with a section name, a file that is not found, or any call without `include_dirs`. Line numbers after an expanded INCLUDE no longer match the original file.
+- **QUEUE attributes** (`QUEUE,TYPE`, `,PRE()`, `,THREAD`, ...) are accepted in any order; only PRE is kept.
+- **`GROUP,DIM(n)`** at module level parses; only one element is simulated.
+- **CLASS attributes** `MODULE('f')`, `LINK('f')`, `DLL()`, ... are accepted and ignored.
+- **MAP parameters** may be typed with a CLASS name (`*WinMgrClass w`, `<Cls c>`, as in procedure definitions), and `*SHORT[] A` (array by reference) is accepted in MAP and procedure parameters; the bound is not kept.
+- `/mnt/c/RD/SitBroStandalone/SitBroStubClasses.clw` and `SitBroStubFunctions.clw` now parse and bridge with `include_dirs(['/mnt/c/RD/SitBroStandalone'])`. `SitBroMain.clw` and `SitBroFrm.clw` are not yet checked.
+
 ### 6. ADDRESS/MemCopy simulation
 - `ADDRESS(var)` returns a unique deterministic ID per variable name (the upper-cased name as a base-256 number; see section 13)
 - `MemCopy` (via `MODULE('kernel32')`) is the one external that needs no stub: a no-op in the simulator since Clarion code uses direct GROUP field assignments for the actual data movement; MemCopy only matters for passing structs to external callers via pointer
