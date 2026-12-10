@@ -338,6 +338,11 @@ exec_statement(self_assign(PropName, Expr), StateIn0, StateOut, normal) :- !,
     set_instance_prop(PropName, Value, Instance, NewInstance),
     set_var(VarName, NewInstance, StateIn, StateOut).
 
+% SELF method call: a call on the object the current method belongs to
+exec_statement(self_call(MethodName, Args), StateIn, StateOut, normal) :- !,
+    get_self(StateIn, self_context(ObjName, _, _)),
+    exec_method_call(ObjName, MethodName, Args, StateIn, StateOut, _Result).
+
 % PARENT method call
 exec_statement(parent_call(MethodName, Args), StateIn, StateOut, normal) :- !,
     exec_parent_call(MethodName, Args, StateIn, StateOut, _Result).
@@ -584,6 +589,9 @@ eval_full_expr(binop(Op, Left, Right), StateIn, StateOut, Result) :- !,
 eval_full_expr(call(Name, Args), StateIn, StateOut, Result) :- !,
     exec_call(Name, Args, StateIn, StateOut, Result).
 eval_full_expr(method_call(ObjName, MethodName, Args), StateIn, StateOut, Result) :- !,
+    exec_method_call(ObjName, MethodName, Args, StateIn, StateOut, Result).
+eval_full_expr(self_call(MethodName, Args), StateIn, StateOut, Result) :- !,
+    get_self(StateIn, self_context(ObjName, _, _)),
     exec_method_call(ObjName, MethodName, Args, StateIn, StateOut, Result).
 eval_full_expr(self_access(PropName), State, State, Value) :- !,
     get_self(State, self_context(VarName, _, _)),

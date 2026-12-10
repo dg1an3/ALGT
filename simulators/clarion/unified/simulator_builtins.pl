@@ -988,8 +988,10 @@ typed_values([field(_, Type, Size)|Fs], [V|Vs], [T|Ts]) :- !,
 typed_values(_, _, []).
 
 % A key reference is PRE:Key, or Key when the file has no prefix
-file_key(Ref, file_state(_, Prefix, Keys, _, _, _, _, _), KeyName, KeyFields) :-
-    ( parse_prefixed_name(Ref, Prefix, KeyName0) -> true ; KeyName0 = Ref ),
+% (Clarion also accepts the file's own label as the qualifier: Queue:By_Que_ID with PRE(QUE).)
+file_key(Ref, file_state(FileName, Prefix, Keys, _, _, _, _, _), KeyName, KeyFields) :-
+    (   parse_prefixed_name(Ref, Q, KeyName0), ( Q == Prefix ; upcase_atom(Q, QU), upcase_atom(FileName, QU) ) -> true
+    ;   KeyName0 = Ref ),
     memberchk(key(KeyName0, KeyFields), Keys),
     KeyName = KeyName0.
 
@@ -1116,3 +1118,4 @@ delete_nth0(N, [H|T], [H|R]) :-
     N > 0,
     N1 is N - 1,
     delete_nth0(N1, T, R).
+

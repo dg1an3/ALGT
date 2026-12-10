@@ -501,6 +501,10 @@ bridge_stmt(prop_assign(Target, Prop, Expr), call('PROPSET__', [string(T), strin
 bridge_stmt(self_assign(Prop, Expr), self_assign(Prop, BExpr)) :- !,
     bridge_expr(Expr, BExpr).
 
+% SELF.Method(Args) as a statement
+bridge_stmt(self_call(Method, Args), self_call(Method, BArgs)) :- !,
+    bridge_exprs(Args, BArgs).
+
 % PARENT method call
 bridge_stmt(parent_call(Method, Args), parent_call(Method, BArgs)) :- !,
     bridge_exprs(Args, BArgs).
@@ -655,6 +659,7 @@ bridge_expr(concat(A, B), binop('&', BA, BB)) :- !, bridge_expr(A, BA), bridge_e
 bridge_expr(self_access(Prop), self_access(Prop)) :- !.
 
 % PARENT method call in expression
+bridge_expr(self_call(Method, Args), self_call(Method, BArgs)) :- !, bridge_exprs(Args, BArgs).
 bridge_expr(parent_call(Method, Args), parent_call(Method, BArgs)) :- !, bridge_exprs(Args, BArgs).
 
 % Method call on instance in expression
