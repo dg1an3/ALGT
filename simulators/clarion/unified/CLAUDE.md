@@ -249,7 +249,12 @@ Found by a parse-coverage survey:
 - **`GROUP,DIM(n)`** at module level parses; only one element is simulated.
 - **CLASS attributes** `MODULE('f')`, `LINK('f')`, `DLL()`, ... are accepted and ignored.
 - **MAP parameters** may be typed with a CLASS name (`*WinMgrClass w`, `<Cls c>`, as in procedure definitions), and `*SHORT[] A` (array by reference) is accepted in MAP and procedure parameters; the bound is not kept.
-- `/mnt/c/RD/SitBroStandalone/SitBroStubClasses.clw` and `SitBroStubFunctions.clw` now parse and bridge with `include_dirs(['/mnt/c/RD/SitBroStandalone'])`. `SitBroMain.clw` and `SitBroFrm.clw` are not yet checked.
+- **`INCLUDE('file','Section')`** takes the lines after `SECTION('Section')` up to the next SECTION or the end of the file. File names are matched ignoring case (`Equates.clw` finds `equates.clw`). An INCLUDE that is not expanded (no `include_dirs`, or file/section not found) is skipped at module level, so the declarations after it still parse.
+- **`ITEMIZE[(n)][,PRE[(p)]]` ... `END`** gives auto-numbered equates (`Prefix:Name`; an explicit `EQUATE(k)` restarts at k). A bare `PRE` uses the block's label.
+- **Type-alias equates** (`SIGNED EQUATE(SHORT)`) parse as `equate(Name, type_alias(short))`; the bridge declares no variable for them.
+- **`APPLICATION(...)`** is declared like a WINDOW; a window whose controls the parser cannot read (menus, toolbars) is skipped to its END and bridged as `window(Name, Title, [], [])`.
+- **Locals:** instance declarations (`Name ClassName`) accept colon-qualified labels and must be on one line (so `Code` / `WinMgr.Init()` is not read as an instance); unnamed group fields accept an offset (`SHORT(?Ctl+POPUP:SUBSTART)`).
+- **Result:** a multi-file program (main, form, stub classes, stub functions) parses and bridges with `include_dirs([ProgramDir, SystemIncludeDir])`. Running such a form is not yet attempted.
 
 ### 6. ADDRESS/MemCopy simulation
 - `ADDRESS(var)` returns a unique deterministic ID per variable name (the upper-cased name as a base-256 number; see section 13)

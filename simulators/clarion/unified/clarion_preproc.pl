@@ -165,10 +165,11 @@ join_lines([L|Ls], Out) :-
 % A line holding only an INCLUDE of a file that is found in one of the
 % IncludeDirs is replaced by that file's lines (recursively), as the
 % Clarion compiler does. ONCE skips a file that was already included.
-% Not expanded, and left for the parser: INCLUDE with a section name
-% ('file','Section'), a file that is not found, or any directory list
-% that is empty. Line numbers after an expanded INCLUDE no longer match
-% the original file.
+% INCLUDE('file','Section') takes the lines after SECTION('Section') up
+% to the next SECTION statement or the end of the file.
+% Not expanded, and left for the parser: a file or section that is not
+% found, or an empty directory list. Line numbers after an expanded
+% INCLUDE no longer match the original file.
 %------------------------------------------------------------
 
 expand_includes(Lines, [], _, Lines) :- !.
@@ -177,27 +178,55 @@ expand_includes(Lines, Dirs, Seen, Out) :-
 
 expand_includes_([], _, Seen, Seen, []).
 expand_includes_([Line|Rest], Dirs, Seen0, Seen, Out) :-
-    (   include_line(Line, File, Once),
-        include_path(File, Dirs, Path)
-    ->  (   Once == true, memberchk(Path, Seen0)
+    (   include_line(Line, File, Section, Once),
+        include_path(File, Dirs, Path),
+        read_file_to_codes(Path, Codes, []),
+        split_lines(Codes, FileLines),
+        include_body(Section, FileLines, Body)
+    ->  (   Once == true, memberchk(Path-Section, Seen0)
         ->  blank_line(Line, Blank),
             Out = [Blank|Out1], Seen1 = Seen0
-        ;   read_file_to_codes(Path, Codes, []),
-            split_lines(Codes, Inc0),
-            expand_includes_(Inc0, Dirs, [Path|Seen0], Seen1, Inc),
+        ;   expand_includes_(Body, Dirs, [Path-Section|Seen0], Seen1, Inc),
             append(Inc, Out1, Out)
         )
     ;   Out = [Line|Out1], Seen1 = Seen0
     ),
     expand_includes_(Rest, Dirs, Seen1, Seen, Out1).
 
-% include_line(+Line, -FileAtom, -Once)
-include_line(Line, File, Once) :-
-    phrase(( inc_ws, inc_kw, inc_ws, "(", inc_ws, "'", inc_name(Cs), "'", inc_ws, ")",
+% include_body(+Section, +FileLines, -Lines): the whole file, or the lines of one
+% SECTION('name') up to the next SECTION (fails when there is no such section).
+include_body(none, Lines, Lines).
+include_body(Section, Lines, Body) :-
+    Section \== none,
+    append(_, [Header|After], Lines),
+    section_line(Header, Name), same_name(Name, Section), !,
+    take_section(After, Body).
+
+take_section([], []).
+take_section([L|_], []) :- section_line(L, _), !.
+take_section([L|Ls], [L|Body]) :- take_section(Ls, Body).
+
+section_line(Line, Name) :-
+    phrase(( inc_ws, inc_word("SECTION"), inc_ws, "(", inc_ws, "'", inc_name(Cs), "'",
+             inc_ws, ")", inc_ws, inc_comment ), Line),
+    atom_codes(Name, Cs).
+
+same_name(A, B) :- downcase_atom(A, L), downcase_atom(B, L).
+
+% include_line(+Line, -FileAtom, -Section, -Once): Section is none or an atom
+include_line(Line, File, Section, Once) :-
+    phrase(( inc_ws, inc_word("INCLUDE"), inc_ws, "(", inc_ws, "'", inc_name(Cs), "'", inc_ws,
+             inc_section(Section), ")",
              inc_once(Once), inc_ws, inc_comment ), Line),
     atom_codes(File, Cs).
 
-inc_kw --> [C1,C2,C3,C4,C5,C6,C7], { maplist(upcase_code, [C1,C2,C3,C4,C5,C6,C7], "INCLUDE") }.
+inc_section(Section) --> ",", inc_ws, "'", inc_name(Cs), "'", !, inc_ws, { atom_codes(Section, Cs) }.
+inc_section(none) --> [].
+
+% inc_word(+UpperCaseCodes): the word, in any case
+inc_word([]) --> [].
+inc_word([U|Us]) --> [C], { upcase_code(C, U) }, inc_word(Us).
+
 inc_ws --> [C], { C == 0' ; C == 0'\t ; C == 0'\r }, !, inc_ws.
 inc_ws --> [].
 inc_name([C|Cs]) --> [C], { C \== 0'\' }, !, inc_name(Cs).
@@ -211,11 +240,21 @@ inc_rest --> [].
 
 upcase_code(C, U) :- ( C >= 0'a, C =< 0'z -> U is C - 32 ; U = C ).
 
+% The file name is matched ignoring case, as on Windows (Equates.clw finds equates.clw).
 include_path(File, Dirs, Path) :-
     member(Dir, Dirs),
-    atomic_list_concat([Dir, '/', File], Path0),
-    exists_file(Path0), !,
-    absolute_file_name(Path0, Path).
+    atomic_list_concat([Dir, '/', File], Exact),
+    (   exists_file(Exact)
+    ->  Found = Exact
+    ;   exists_directory(Dir),
+        directory_files(Dir, Entries),
+        downcase_atom(File, Lower),
+        member(Entry, Entries),
+        downcase_atom(Entry, Lower),
+        atomic_list_concat([Dir, '/', Entry], Found),
+        exists_file(Found)
+    ), !,
+    absolute_file_name(Found, Path).
 
 blank_line(Line, Blank) :-                 % keep a trailing \r for CRLF files
     ( append(_, [0'\r], Line) -> Blank = [0'\r] ; Blank = [] ).
