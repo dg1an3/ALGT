@@ -2511,6 +2511,9 @@ main :-
     run_test(test_realform_a_runtime),
     % Example projects exercise simulator features (dH, medical, RADAR)
     run_test(test_example_rtmodel),
+    run_test(test_example_diagstore),
+    run_test(test_example_radarlib),
+    run_test(test_example_modemlib),
     % Summary
     test_count(Total),
     pass_count(Pass),

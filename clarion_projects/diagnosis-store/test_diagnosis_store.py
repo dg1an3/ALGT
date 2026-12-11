@@ -150,6 +150,21 @@ def test_persistence_across_sessions():
     print("PASSED")
 
 
+def test_count_and_icd_category():
+    print("Test: Count and ICD category...", end=" ")
+    with DiagnosisStore() as store:
+        before = store.count()
+        store.create(patient_id=4000, icd_code='C50.9', description='Breast cancer')
+        store.create(patient_id=4000, icd_code='C61', description='Prostate cancer')
+        assert store.count() == before + 2
+        assert store.icd_category('C50.9') == 350
+        assert store.icd_category('  c61') == 361
+        assert store.icd_category('Z99') == 2699
+        assert store.icd_category('9AB') == -1
+        assert store.icd_category('CXY') == -1
+    print("PASSED")
+
+
 if __name__ == '__main__':
     # Change to script directory so TPS files are created there
     os.chdir(os.path.dirname(os.path.abspath(__file__)))
@@ -163,6 +178,7 @@ if __name__ == '__main__':
     test_get_nonexistent()
     test_list_by_patient()
     test_persistence_across_sessions()
+    test_count_and_icd_category()
 
     cleanup_tps()
     print("\nAll tests passed!")

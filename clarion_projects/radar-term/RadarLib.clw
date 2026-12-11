@@ -13,6 +13,8 @@
 ! Clarion is case-insensitive; this file uses variant casing to demonstrate.
 ! =============================================================================
 
+  INCLUDE('RadarEquates.inc')
+
 StationFile FILE,DRIVER('DOS'),NAME('Stations.dat'),CREATE,PRE(ST)
 Record      RECORD
 Number        LONG
@@ -107,6 +109,14 @@ curMode    BYTE(0)
 CurStation LONG(0)
 picCount   LONG(0)
 stCount    LONG(0)
+modeChanges LONG(0)
+
+! Pictures in file order, for the newest-picture and latest-at-range lookups.
+PicQ      QUEUE,PRE(PQ)
+Stamp       REAL          ! minutes since the Clarion date epoch
+Idx         LONG          ! 1-based position in Pictures.dat
+Range       LONG
+          END
 
   MAP
     MODULE('kernel32')
@@ -127,6 +137,15 @@ stCount    LONG(0)
     RLGetPictureCount(),LONG,C,NAME('RLGetPictureCount'),EXPORT
     RLDeletePicture(LONG index),LONG,C,NAME('RLDeletePicture'),EXPORT
     RLRangeToKm(LONG rangeCode),LONG,C,NAME('RLRangeToKm'),EXPORT
+    ! --- Echo intensity, range rings and picture lookups ---
+    RLReflectivityDbz(REAL z),REAL,C,NAME('RLReflectivityDbz'),EXPORT
+    RLVipLevel(LONG dbz),LONG,C,NAME('RLVipLevel'),EXPORT
+    RLRingPoint(LONG rangeCode, LONG bearingDeg, LONG axis),LONG,C,NAME('RLRingPoint'),EXPORT
+    RLPointRangeKm(LONG dx, LONG dy),LONG,C,NAME('RLPointRangeKm'),EXPORT
+    RLNewestPicture(),LONG,C,NAME('RLNewestPicture'),EXPORT
+    RLLatestAtRange(LONG rangeCode),LONG,C,NAME('RLLatestAtRange'),EXPORT
+    CountRecs(*FILE F),LONG,PRIVATE
+    LoadPicQueue(),PRIVATE
   END
 
 ! =============================================================================
@@ -157,22 +176,8 @@ RLOpen Procedure()
     OPEN(PictureFile)
     If ERRORCODE() Then Return -1.
   END
-  ! Count existing stations
-  stCount = 0
-  SET(StationFile)
-  LOOP
-    NEXT(StationFile)
-    If ERRORCODE() Then BREAK.
-    stCount += 1
-  END
-  ! Count existing pictures
-  picCount = 0
-  SET(PictureFile)
-  LOOP
-    NEXT(PictureFile)
-    If ERRORCODE() Then BREAK.
-    picCount += 1
-  END
+  stCount = CountRecs(StationFile)
+  picCount = CountRecs(PictureFile)
   curTilt = 0
   curRange = 0
   curGain = 1
@@ -251,9 +256,9 @@ RLSelectStation Procedure(LONG index)
 
 RLSetParams Procedure(LONG tilt, LONG range, LONG gain)
   Code
-  If tilt < 0 OR tilt > 11 Then Return -1.
-  If range < 0 OR range > 4 Then Return -1.
-  If gain < 1 OR gain > 17 Then Return -1.
+  If tilt < 0 OR tilt > MAX_TILT Then Return -1.
+  If range < 0 OR range > MAX_RANGE_CODE Then Return -1.
+  If gain < MIN_GAIN OR gain > MAX_GAIN Then Return -1.
   curTilt = tilt
   curRange = range
   curGain = gain
@@ -269,7 +274,10 @@ RLGetParams Procedure(LONG bufPtr)
 
 RLSetMode Procedure(LONG mode)
   Code
-  If mode < 0 OR mode > 3 Then Return -1.
+  If mode < MODE:Modem OR mode > MODE:RxPic Then Return -1.
+  COMPILE('!end-trace', RADAR_TRACE = 1)
+  If mode <> curMode Then modeChanges += 1.
+  !end-trace
   curMode = mode
   Return 0
 
@@ -387,16 +395,128 @@ cnt LONG(0)
 
 RLRangeToKm Procedure(LONG rangeCode)
   Code
-  Case rangeCode
-  Of 0
-    Return 25
-  Of 1
-    Return 50
-  Of 2
-    Return 100
-  Of 3
-    Return 200
-  Of 4
-    Return 400
+  If rangeCode < 0 OR rangeCode > MAX_RANGE_CODE Then Return -1.
+  Return BSHIFT(BASE_RANGE_KM, rangeCode)     ! 25, 50, 100, 200, 400
+
+! =============================================================================
+! Echo intensity
+!
+! The E250 terminal shaded echoes by NWS VIP level. Reflectivity in dBZ is
+! 10 * log10(Z), with Z in mm^6/m^3. VIP levels by dBZ:
+!   1: 18-29  2: 30-40  3: 41-45  4: 46-49  5: 50-56  6: 57 and above
+! =============================================================================
+
+RLReflectivityDbz Procedure(REAL z)
+  Code
+  If z <= 0 Then Return -99.
+  Return 10 * LOG10(z)
+
+RLVipLevel Procedure(LONG dbz)
+Level LONG(0)
+  Code
+  Case dbz
+  Of 18 TO 29
+    Level = 1
+  Of 30 TO 40
+    Level = 2
+  Of 41 TO 45
+    Level = 3
+  Of 46 TO 49
+    Level = 4
+  Of 50 TO 56
+    Level = 5
+  ELSE
+    If dbz >= 57
+      Level = 6
+    ELSIF dbz < 0
+      Level = -1
+    END
   END
-  Return -1
+  Return Level
+
+! =============================================================================
+! Range rings
+!
+! Original: E250SCRN.MOD WriteRngMks drew the range marks one km per pixel,
+! north up. RLRingPoint gives the x (axis 1) or y (axis 2, screen down)
+! offset of the point on a range ring at a compass bearing.
+! =============================================================================
+
+RLRingPoint Procedure(LONG rangeCode, LONG bearingDeg, LONG axis)
+Km     LONG
+Brg    LONG
+Rad    REAL
+Offset REAL
+Pix    LONG
+  Code
+  Km = RLRangeToKm(rangeCode)
+  If Km < 0 OR axis < 1 OR axis > 2 Then Return 0.
+  Brg = bearingDeg % 360
+  If Brg < 0 Then Brg += 360.
+  Rad = Brg * DEG2RAD
+  Offset = Km * CHOOSE(axis = 1, SIN(Rad), -COS(Rad))
+  Pix = INT(ABS(Offset) + 0.5)
+  Return CHOOSE(Offset < 0, -Pix, Pix)
+
+RLPointRangeKm Procedure(LONG dx, LONG dy)
+  Code
+  Return INT(SQRT(dx * dx + dy * dy) + 0.5)
+
+! =============================================================================
+! Picture lookups
+!
+! Original Pascal (RADAR.PAS): InsertPic kept the picture list sorted by
+! time. Here the list is read into a queue and sorted on demand.
+! =============================================================================
+
+RLNewestPicture Procedure()
+  Code
+  LoadPicQueue()
+  If RECORDS(PicQ) = 0 Then Return 0.
+  SORT(PicQ, -PQ:Stamp, -PQ:Idx)
+  GET(PicQ, 1)
+  Return PQ:Idx
+
+! Last picture received at a range code, scanning back from the newest entry
+RLLatestAtRange Procedure(LONG rangeCode)
+  Code
+  LoadPicQueue()
+  LOOP I# = RECORDS(PicQ) TO 1 BY -1
+    GET(PicQ, I#)
+    If PQ:Range = rangeCode Then Return PQ:Idx.
+  END
+  Return 0
+
+CountRecs Procedure(*FILE F)
+n LONG(0)
+  Code
+  SET(F)
+  LOOP
+    NEXT(F)
+    If ERRORCODE() Then BREAK.
+    n += 1
+  END
+  Return n
+
+LoadPicQueue Procedure()
+Saved LIKE(PIC:Record)
+  Code
+  Saved = PIC:Record
+  FREE(PicQ)
+  SET(PictureFile)
+  LOOP
+    NEXT(PictureFile)
+    If ERRORCODE() Then BREAK.
+    PQ:Idx = RECORDS(PicQ) + 1
+    DO StampPicture
+    PQ:Range = PIC:Range
+    ADD(PicQ)
+  END
+  PIC:Record = Saved
+
+StampPicture ROUTINE
+  DATA
+Days LONG
+  CODE
+  Days = DATE(PIC:Month, PIC:Day, PIC:Year)
+  PQ:Stamp = Days * 1440 + PIC:Hour * 60 + PIC:Minute

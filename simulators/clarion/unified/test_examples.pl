@@ -29,10 +29,13 @@ ex_run(S0, [do(Proc, Args)|T], S) :-
     call_procedure(S0, Proc, Args, _, S1),
     ex_run(S1, T, S).
 
+% The module's own directory is searched for INCLUDE files, as the
+% Clarion project build does.
 ex_session(RelPath, S) :-
     atom_concat('../../../clarion_projects/', RelPath, Path),
     read_file_to_string(Path, Src, []),
-    init_session(Src, S).
+    file_directory_name(Path, Dir),
+    init_session(Src, S, [include_dirs([Dir])]).
 
 %------------------------------------------------------------
 % dH RT_MODEL plan review (clarion_projects/dh-rtmodel)
@@ -92,4 +95,131 @@ test_example_rtmodel :-
         call('Bad structure', 'PlanCheckStructure', [9, 60.0], -2),
         call('Empty structure', 'PlanCheckStructure', [5, 60.0], -4),
         call('PlanClose()', 'PlanClose', [], 0)
+    ], _).
+
+%------------------------------------------------------------
+% Medical: DiagnosisStore (clarion_projects/diagnosis-store)
+% Features: *FILE parameter, UPPER/LEFT, string slice, NUMERIC,
+% DEFORMAT with a picture, VAL, NOT.
+%------------------------------------------------------------
+
+test_example_diagstore :-
+    format("~nExample tests (DiagnosisStore counts and ICD categories):~n"),
+    ex_session('diagnosis-store/DiagnosisStore.clw', S0),
+    call_procedure(S0, 'DSOpenStore', [], _, S1),
+    call_procedure(S1, 'DSCountDiagnoses', [], Before, S2),
+    After is Before + 2,
+    ex_run(S2, [
+        do('DSCreateDiagnosis', [4000, 'C50.9', 'Breast cancer', 'T2', 'N0', 'M0', 'IIA', 0]),
+        do('DSCreateDiagnosis', [4000, 'C61', 'Prostate cancer', 'T1', 'N0', 'M0', 'I', 0]),
+        call('DSCountDiagnoses() after two adds', 'DSCountDiagnoses', [], After),
+        call('DSIcdCategory(C50.9)', 'DSIcdCategory', ['C50.9'], 350),
+        call('DSIcdCategory(  c61)', 'DSIcdCategory', ['  c61'], 361),
+        call('DSIcdCategory(Z99)', 'DSIcdCategory', ['Z99'], 2699),
+        call('DSIcdCategory(9AB)', 'DSIcdCategory', ['9AB'], -1),
+        call('DSIcdCategory(CXY)', 'DSIcdCategory', ['CXY'], -1),
+        call('DSCloseStore()', 'DSCloseStore', [], 0)
+    ], _).
+
+%------------------------------------------------------------
+% RADAR terminal: RadarLib (clarion_projects/radar-term)
+% Features: INCLUDE of an equates file, string/REAL/scientific EQUATEs,
+% ITEMIZE+PRE, COMPILE, BSHIFT, LOG10, CASE OF ranges + ELSIF, modulo,
+% SIN/COS, CHOOSE, ABS, INT, SQRT, *FILE parameter, local LIKE of a
+% record, QUEUE+SORT, RECORDS, LOOP BY -1, implicit #, ROUTINE with
+% DATA, DATE.
+%------------------------------------------------------------
+
+test_example_radarlib :-
+    format("~nExample tests (RADAR RadarLib):~n"),
+    ex_session('radar-term/RadarLib.clw', S0),
+    ex_run(S0, [
+        call('RLOpen()', 'RLOpen', [], 0),
+        call('RLGetPictureCount() empty', 'RLGetPictureCount', [], 0),
+        call('RLSetParams in range', 'RLSetParams', [11, 4, 17], 0),
+        call('RLSetParams tilt too high', 'RLSetParams', [12, 4, 17], -1),
+        call('RLSetMode(RxPic)', 'RLSetMode', [3], 0),
+        call('RLSetMode(RxGraph) refused', 'RLSetMode', [4], -1),
+        call('RLRangeToKm(0)', 'RLRangeToKm', [0], 25),
+        call('RLRangeToKm(3)', 'RLRangeToKm', [3], 200),
+        call('RLRangeToKm(4)', 'RLRangeToKm', [4], 400),
+        call('RLRangeToKm(5)', 'RLRangeToKm', [5], -1),
+        call('RLRangeToKm(-1)', 'RLRangeToKm', [-1], -1),
+        call('RLReflectivityDbz(1000)', 'RLReflectivityDbz', [1000.0], 30.0),
+        call('RLReflectivityDbz(0)', 'RLReflectivityDbz', [0.0], -99),
+        call('VIP 17', 'RLVipLevel', [17], 0),
+        call('VIP 18', 'RLVipLevel', [18], 1),
+        call('VIP 29', 'RLVipLevel', [29], 1),
+        call('VIP 30', 'RLVipLevel', [30], 2),
+        call('VIP 45', 'RLVipLevel', [45], 3),
+        call('VIP 46', 'RLVipLevel', [46], 4),
+        call('VIP 56', 'RLVipLevel', [56], 5),
+        call('VIP 57', 'RLVipLevel', [57], 6),
+        call('VIP 70', 'RLVipLevel', [70], 6),
+        call('VIP -5', 'RLVipLevel', [-5], -1),
+        call('RingPoint(2,90,1)', 'RLRingPoint', [2, 90, 1], 100),
+        call('RingPoint(2,90,2)', 'RLRingPoint', [2, 90, 2], 0),
+        call('RingPoint(2,0,2)', 'RLRingPoint', [2, 0, 2], -100),
+        call('RingPoint(2,-90,1)', 'RLRingPoint', [2, -90, 1], -100),
+        call('RingPoint(1,30,1)', 'RLRingPoint', [1, 30, 1], 25),
+        call('RingPoint(3,45,1)', 'RLRingPoint', [3, 45, 1], 141),
+        call('RingPoint(3,45,2)', 'RLRingPoint', [3, 45, 2], -141),
+        call('RingPoint bad range', 'RLRingPoint', [9, 0, 1], 0),
+        call('RingPoint bad axis', 'RLRingPoint', [2, 0, 3], 0),
+        call('PointRangeKm(30,40)', 'RLPointRangeKm', [30, 40], 50),
+        call('PointRangeKm(1,1)', 'RLPointRangeKm', [1, 1], 1),
+        call('RLNewestPicture() none', 'RLNewestPicture', [], 0),
+        call('AddPicture 1', 'RLAddPicture', [0, 0, 2026, 3, 12, 14, 30, 3, 2, 10], 1),
+        call('AddPicture 2', 'RLAddPicture', [0, 0, 2026, 3, 12, 15, 5, 3, 1, 10], 2),
+        call('AddPicture 3', 'RLAddPicture', [0, 0, 2026, 3, 11, 23, 59, 3, 2, 10], 3),
+        call('AddPicture 4', 'RLAddPicture', [0, 0, 2026, 3, 12, 15, 5, 3, 3, 10], 4),
+        call('RLNewestPicture() tie goes to later', 'RLNewestPicture', [], 4),
+        call('RLLatestAtRange(2)', 'RLLatestAtRange', [2], 3),
+        call('RLLatestAtRange(1)', 'RLLatestAtRange', [1], 2),
+        call('RLLatestAtRange(4) none', 'RLLatestAtRange', [4], 0),
+        call('RLGetPictureCount()', 'RLGetPictureCount', [], 4),
+        call('RLClose()', 'RLClose', [], 0)
+    ], _).
+
+%------------------------------------------------------------
+% RADAR modem: ModemLib (clarion_projects/radar-modem)
+% Features: string EQUATE, DIM(EQUATE), STRING('...') initial value,
+% CLASS,TYPE used by reference with NEW/DISPOSE, LOOP WHILE on a method
+% result, NOT, ASSERT, hex literal, BAND/BOR/BXOR/BSHIFT, LOOP n TIMES,
+% ULONG, CYCLE, SUB/VAL/LEN, UPPER/LEFT, optional <param> + OMITTED,
+% *= and /=.
+%------------------------------------------------------------
+
+test_example_modemlib :-
+    format("~nExample tests (RADAR ModemLib):~n"),
+    ex_session('radar-modem/ModemLib.clw', S0),
+    ex_run(S0, [
+        call('MLInit()', 'MLInit', [], 0),
+        call('MLParity(65)', 'MLParity', [65], 65),
+        call('MLParity(67)', 'MLParity', [67], 195),
+        call('MLParity(255)', 'MLParity', [255], 255),
+        call('MLParity(0)', 'MLParity', [0], 0),
+        call('MLChecksum(E250 PIC 0412)', 'MLChecksum', ['E250 PIC 0412'], 17680),
+        call('MLChecksum(ABC)', 'MLChecksum', ['ABC'], 451),
+        call('MLChecksum(A B)', 'MLChecksum', ['A B'], 192),
+        call('MLIsDialCommand(  atdt5551234)', 'MLIsDialCommand', ['  atdt5551234'], 1),
+        call('MLIsDialCommand(ATH)', 'MLIsDialCommand', ['ATH'], 0),
+        call('MLTransferMs idle', 'MLTransferMs', [1000], -1),
+        call('MLSetResponse(5)', 'MLSetResponse', [5], 0),
+        call('MLCall connects 1200', 'MLCall', [0, 0], 5),
+        call('MLTransferMs at 1200', 'MLTransferMs', [1000], 8333),
+        call('MLTransferMsAt 2400', 'MLTransferMsAt', [1000, 2400], 4166),
+        call('MLTransferMsAt bad baud', 'MLTransferMsAt', [1000, 0], -1),
+        call('MLInit() again', 'MLInit', [], 0),
+        call('MLSetResponse(BUSY)', 'MLSetResponse', [7], 0),
+        call('MLDialWithRetry(3) busy', 'MLDialWithRetry', [3], -3),
+        call('redial 3 was busy', 'MLGetRedialResult', [3], 7),
+        call('redial 4 not made', 'MLGetRedialResult', [4], 0),
+        call('MLSetResponse(CONNECT 2400)', 'MLSetResponse', [10], 0),
+        call('MLDialWithRetry(5) answers', 'MLDialWithRetry', [5], 1),
+        call('connected after dial', 'MLGetState', [], 1),
+        call('MLSetResponse(NO CARRIER)', 'MLSetResponse', [3], 0),
+        call('MLDialWithRetry(20) capped at 9', 'MLDialWithRetry', [20], -9),
+        call('MLDialWithRetry(0)', 'MLDialWithRetry', [0], 0),
+        call('MLGetRedialResult(10)', 'MLGetRedialResult', [10], -1)
     ], _).

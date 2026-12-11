@@ -29,6 +29,20 @@ BaudRate     long(0)       ! current baud rate (0, 300, 1200, 2400)
 NextResponse LONG(0)       ! pre-set response for next Call/Command
 resultBuf    STRING(20)    ! buffer for ResultToText
 
+MODEM_NAME   EQUATE('E250 MODEM')
+MAX_RETRIES  EQUATE(9)
+DialPrefix   STRING('ATDT')            ! Hayes tone-dial command
+RedialResults LONG,DIM(MAX_RETRIES)    ! result code of each redial attempt
+
+! Original Modula-2 (E250TERM.MOD): AutoDial retried a busy line until the
+! operator's retry limit was reached.
+RedialClass  CLASS,TYPE
+Attempts       LONG
+MaxTries       LONG
+Init           PROCEDURE(LONG maxTries)
+TryAgain       PROCEDURE(),LONG
+             END
+
   MAP
     MODULE('kernel32')
       memcopy(LONG dest, LONG src, LONG len),RAW,PASCAL,NAME('RtlMoveMemory')
@@ -48,6 +62,15 @@ resultBuf    STRING(20)    ! buffer for ResultToText
     MLGetLastResult(),LONG,C,NAME('MLGetLastResult'),export
     ! Convert numeric result code to Hayes text response
     MlResultToText(LONG resultCode, LONG bufPtr),LONG,C,NAME('MLResultToText'),EXPORT
+    ! --- Line framing, transfer time and redial ---
+    MLParity(LONG ch),LONG,C,NAME('MLParity'),EXPORT
+    MLChecksum(*CSTRING data),LONG,C,NAME('MLChecksum'),EXPORT
+    MLIsDialCommand(*CSTRING cmd),LONG,C,NAME('MLIsDialCommand'),EXPORT
+    MLTransferMs(LONG bytes),LONG,C,NAME('MLTransferMs'),EXPORT
+    MLTransferMsAt(LONG bytes, LONG baud),LONG,C,NAME('MLTransferMsAt'),EXPORT
+    MLDialWithRetry(LONG maxTries),LONG,C,NAME('MLDialWithRetry'),EXPORT
+    MLGetRedialResult(LONG attempt),LONG,C,NAME('MLGetRedialResult'),EXPORT
+    TransferMs(LONG bytes, <LONG baud>),LONG,PRIVATE
   END
 
 
@@ -233,3 +256,117 @@ TextLen LONG(0)
     memcopy(bufPtr, ADDRESS(resultBuf), TextLen)
   END
   RETURN TextLen
+
+
+! -----------------------------------------------------------------
+! MLParity — add an even parity bit (bit 7) to a 7-bit character
+! The E250 link ran 7 data bits, even parity.
+! -----------------------------------------------------------------
+MLParity          PROCEDURE(LONG ch)
+Bits    LONG(0)
+c       LONG
+  CODE
+  c = BAND(ch, 07Fh)
+  LOOP 7 TIMES
+    Bits = BXOR(Bits, BAND(c, 1))
+    c = BSHIFT(c, -1)
+  END
+  RETURN BOR(BAND(ch, 07Fh), BSHIFT(Bits, 7))
+
+
+! -----------------------------------------------------------------
+! MLChecksum — 16-bit rotate-and-xor checksum of a picture header,
+! skipping blanks (the terminal padded headers with spaces)
+! -----------------------------------------------------------------
+MLChecksum        PROCEDURE(*CSTRING data)
+Sum     ULONG(0)
+I       LONG
+  CODE
+  LOOP I = 1 TO LEN(data)
+    IF SUB(data, I, 1) = ' ' THEN CYCLE.
+    Sum = BXOR(BSHIFT(Sum, 1), VAL(SUB(data, I, 1)))
+    Sum = BAND(Sum, 0FFFFh)
+  END
+  RETURN Sum
+
+
+! -----------------------------------------------------------------
+! MLIsDialCommand — 1 if the command is a tone-dial (ATDT...) command
+! -----------------------------------------------------------------
+MLIsDialCommand   PROCEDURE(*CSTRING cmd)
+Txt     STRING(64)
+  CODE
+  Txt = UPPER(LEFT(cmd))
+  RETURN CHOOSE(Txt[1 : 4] = DialPrefix, 1, 0)
+
+
+! -----------------------------------------------------------------
+! Transfer time in milliseconds for a number of bytes, 10 bits a byte
+! (start, 7 data, parity, stop). With baud omitted, the connected rate.
+! -----------------------------------------------------------------
+TransferMs        PROCEDURE(LONG bytes, <LONG baud>)
+Rate    LONG
+Ms      REAL
+  CODE
+  IF OMITTED(baud)
+    Rate = BaudRate
+  ELSE
+    Rate = baud
+  END
+  IF Rate <= 0 OR bytes < 0 THEN RETURN -1.
+  Ms = bytes
+  Ms *= 10000
+  Ms /= Rate
+  RETURN INT(Ms)
+
+MLTransferMs      PROCEDURE(LONG bytes)
+  CODE
+  RETURN TransferMs(bytes)
+
+MLTransferMsAt    PROCEDURE(LONG bytes, LONG baud)
+  CODE
+  RETURN TransferMs(bytes, baud)
+
+
+! -----------------------------------------------------------------
+! MLDialWithRetry — dial, redialing on BUSY or NO CARRIER
+! Returns the number of attempts when connected (or the line gave
+! another final answer), or minus the attempts when it gave up.
+! -----------------------------------------------------------------
+RedialClass.Init  PROCEDURE(LONG maxTries)
+  CODE
+  SELF.Attempts = 0
+  SELF.MaxTries = maxTries
+
+RedialClass.TryAgain PROCEDURE()
+  CODE
+  IF SELF.Attempts >= SELF.MaxTries THEN RETURN 0.
+  SELF.Attempts += 1
+  RETURN 1
+
+MLDialWithRetry   PROCEDURE(LONG maxTries)
+Dialer  &RedialClass
+Tries   LONG
+  CODE
+  IF maxTries < 1 THEN RETURN 0.
+  IF maxTries > MAX_RETRIES THEN maxTries = MAX_RETRIES.
+  LOOP I# = 1 TO MAX_RETRIES
+    RedialResults[I#] = 0
+  END
+  Dialer &= NEW(RedialClass)
+  Dialer.Init(maxTries)
+  LOOP WHILE Dialer.TryAgain()
+    lastResult = MlCall(0, 0)
+    RedialResults[Dialer.Attempts] = lastResult
+    IF NOT (lastResult = 3 OR lastResult = 7) THEN BREAK.
+  END
+  Tries = Dialer.Attempts
+  ASSERT(Tries <= maxTries, MODEM_NAME & ': redial passed its limit')
+  DISPOSE(Dialer)
+  IF lastResult = 3 OR lastResult = 7 THEN RETURN -Tries.
+  RETURN Tries
+
+MLGetRedialResult PROCEDURE(LONG attempt)
+  CODE
+  IF attempt < 1 OR attempt > MAX_RETRIES THEN RETURN -1.
+  RETURN RedialResults[attempt]

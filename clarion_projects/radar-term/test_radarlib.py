@@ -248,6 +248,36 @@ def main():
     ret = lib.RLDeletePicture(99)
     check("DeletePicture(99) returns -1", ret == -1)
 
+    # --- Picture lookups (queue sort, reverse scan) ---
+    print("Test: Picture lookups")
+    pname4 = b"radar004.pic"
+    ret = lib.RLAddPicture(ctypes.c_char_p(pname4), len(pname4),
+                           2026, 3, 10, 23, 59, 1, 2, 9)
+    check("AddPicture #4 (older, range 2) returns 3", ret == 3)
+    check("NewestPicture is radar003 (index 2)", lib.RLNewestPicture() == 2)
+    check("LatestAtRange(2) is radar004 (index 3)", lib.RLLatestAtRange(2) == 3)
+    check("LatestAtRange(4) is radar003 (index 2)", lib.RLLatestAtRange(4) == 2)
+    check("LatestAtRange(1) is none after delete", lib.RLLatestAtRange(1) == 0)
+
+    # --- Echo intensity ---
+    print("Test: Echo intensity")
+    lib.RLReflectivityDbz.argtypes = [ctypes.c_double]
+    lib.RLReflectivityDbz.restype = ctypes.c_double
+    check("dBZ of Z=1000 is 30", abs(lib.RLReflectivityDbz(1000.0) - 30.0) < 1e-9)
+    check("dBZ of Z=0 is -99", lib.RLReflectivityDbz(0.0) == -99.0)
+    for dbz, level in [(17, 0), (18, 1), (29, 1), (30, 2), (45, 3), (46, 4),
+                       (56, 5), (57, 6), (70, 6), (-5, -1)]:
+        check(f"VIP level of {dbz} dBZ is {level}", lib.RLVipLevel(dbz) == level)
+
+    # --- Range rings (north up, y grows downward) ---
+    print("Test: Range rings")
+    for args, want in [((2, 90, 1), 100), ((2, 90, 2), 0), ((2, 0, 2), -100),
+                       ((2, -90, 1), -100), ((1, 30, 1), 25), ((3, 45, 1), 141),
+                       ((3, 45, 2), -141), ((9, 0, 1), 0), ((2, 0, 3), 0)]:
+        check(f"RingPoint{args} = {want}", lib.RLRingPoint(*args) == want)
+    check("PointRangeKm(30, 40) = 50", lib.RLPointRangeKm(30, 40) == 50)
+    check("PointRangeKm(1, 1) = 1", lib.RLPointRangeKm(1, 1) == 1)
+
     # --- Close ---
     print("Test: Close")
     ret = lib.RLClose()
