@@ -47,8 +47,9 @@ type_bytes('SHORT', _, 2) :- !.
 type_bytes('USHORT', _, 2) :- !.
 type_bytes('REAL', _, 8) :- !.
 type_bytes(Type, size(N), N) :- text_type(Type), !.
-type_bytes(Type, size(Digits), N) :-          % packed two digits to a byte
-    ( Type == 'DECIMAL' ; Type == 'PDECIMAL' ), !,
+type_bytes(Type, Size, N) :-                 % packed two digits to a byte
+    ( Type == 'DECIMAL' ; Type == 'PDECIMAL' ),
+    ( Size = size(Digits) ; Size = size(Digits, _) ), !,
     N is Digits // 2 + 1.
 type_bytes(_, _, 4).
 
@@ -80,9 +81,14 @@ coerce_(Type, _, V, N) :-
     ( Type == 'REAL' ; Type == 'SREAL' ), !,       % so that 7 / 2 is not integer division
     to_number(V, N0),
     N is float(N0).
-coerce_(Type, _, V, N) :-
+% DECIMAL(n, p) keeps p places, rounding half away from zero. A whole value is an
+% integer, so 1800 and 3600 / 2.0 are the same value (and the same record image).
+coerce_(Type, Size, V, N) :-
     ( Type == 'DECIMAL' ; Type == 'PDECIMAL' ), !,
-    to_number(V, N).
+    to_number(V, N0),
+    ( Size = size(_, P) -> true ; P = 0 ),
+    Scaled is round(N0 * 10 ** P),
+    ( Scaled mod (10 ** P) =:= 0 -> N is Scaled // (10 ** P) ; N is Scaled / 10 ** P ).
 coerce_(_, _, V, V).
 
 integer_range('BYTE', 8, unsigned).

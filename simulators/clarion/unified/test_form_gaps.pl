@@ -85,6 +85,11 @@ gap('PDECIMAL 1800 and 3600/2.0 give the same record image',
     "Acct FILE,DRIVER('TOPSPEED'),PRE(ACC),CREATE\nRecord RECORD\nD PDECIMAL(7,2)\nN SHORT\n END\n END\nS STRING(40)\n", "", "",
     "  ACC:D = 1800\n  S = ACC:Record\n  ACC:D = 3600 / 2.0\n  IF S = ACC:Record THEN RETURN(1).\n  RETURN(0)\n", "", 1).
 
+gap('Division is decimal: 1000 / 3 into PDECIMAL(7,2)',
+    "D PDECIMAL(7,2)\nT LONG\n", "", "", "  T = 1000\n  D = T / 3\n  RETURN(D * 100)\n", "", 33333).
+gap('Division into a LONG truncates',
+    "L LONG\n", "", "", "  L = 7 / 2\n  RETURN(L)\n", "", 3).
+
 % --- A DIM'd GROUP OVER a STRING in a record: fields live in the string's bytes ---
 gap('DIM''d GROUP OVER string: element fields',
     G, "", "", "  PLN:Slot[2].Amt = 180\n  PLN:Slot[3].Kind = 2\n  RETURN(PLN:Slot[2].Amt + PLN:Slot[3].Kind)\n", "", 182) :- gap_slots(G).

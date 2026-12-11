@@ -194,9 +194,9 @@ type_size(string(N), size(N)) :- number(N), !.
 type_size(cstring(N), size(N)) :- number(N), !.
 type_size(pstring(N), size(N)) :- number(N), !.
 type_size(decimal(N), size(N)) :- number(N), !.
-type_size(decimal(N, _), size(N)) :- number(N), !.
+type_size(decimal(N, P), size(N, P)) :- number(N), number(P), !.
 type_size(pdecimal(N), size(N)) :- number(N), !.
-type_size(pdecimal(N, _), size(N)) :- number(N), !.
+type_size(pdecimal(N, P), size(N, P)) :- number(N), number(P), !.
 type_size(_, none).
 
 % Type with its length, for variables and parameters

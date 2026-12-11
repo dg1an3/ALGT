@@ -116,8 +116,10 @@ eval_binop('*', L, R, Result) :- to_number(L, LN), to_number(R, RN), Result is L
 eval_binop('/', L0, R0, Result) :-
     to_number(L0, L), to_number(R0, R),
     R =\= 0,
-    ( (integer(L), integer(R))
-    -> Result is L // R    % Clarion integer division for LONG operands
+    % Clarion divides in decimal: 1 / 3 is 0.333..., truncated only when stored in
+    % an integer type. An exact quotient of integers stays an integer.
+    ( integer(L), integer(R), L mod R =:= 0
+    -> Result is L // R
     ;  Result is L / R
     ).
 eval_binop('%', L0, R0, Result) :-
