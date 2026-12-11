@@ -68,6 +68,8 @@ gap('DIM(a,b) array, A[i,j] and MAXIMUM per dimension',
     "  A[2,3] = 5\n  A[1,3] = 1\n  RETURN(A[2,3] + A[1,3] * 1000 + MAXIMUM(A, 1) * 10 + MAXIMUM(A, 2) * 100)\n", "", 1325).
 gap('DIM(SIZE(field)) is a constant',
     "S STRING(12)\n", "", "B BYTE,DIM(SIZE(S)),OVER(S)\n", "  RETURN(MAXIMUM(B, 1))\n", "", 12).
+gap('DIM(SIZE(PRE:Field)) of a record field is a constant',
+    G, "", "B BYTE,DIM(SIZE(PLN:Bin)),OVER(PLN:Bin)\n", "  RETURN(MAXIMUM(B, 1))\n", "", 24) :- gap_slots(G).
 gap('SELECT(?) and DISPLAY(first, last) run',
     G, "", "", "  SELECT(?)\n  DISPLAY(?A, ?B)\n  RETURN(1)\n", "", 1) :- gap_window(G).
 gap('SELECT(?Ctl:With:Colons, n) sets CHOICE',
@@ -111,6 +113,9 @@ gap('DIM''d GROUP OVER string: the record copies with its bytes',
 
 % --- Round trips through the bytes of other field types ---
 gap_mixed("Log FILE,DRIVER('TOPSPEED'),PRE(LG),CREATE\nRecord RECORD\nBin STRING(44)\nE GROUP,DIM(2),OVER(Bin)\nR REAL\nS SREAL\nTx STRING(3)\nD DECIMAL(5,1)\nL LONG\n END\n END\n END\n").
+gap('Overlay: LIKE(PRE:Record),PRE(P) has the overlays as P:Name',
+    G, "", "CP:Record LIKE(PLN:Record),PRE(CP)\n",
+    "  PLN:Slot[3].Amt = 45.5\n  PLN:Slot[3].Kind = 0\n  CP:Record = PLN:Record\n  CP:Slot[3].Kind = 2\n  RETURN(CP:Slot[3].Amt * 10 + CP:Slot[3].Kind + PLN:Slot[3].Kind)\n", "", 457) :- gap_slots(G).
 gap('Overlay: negative PDECIMAL round trip',
     G, "", "", "  PLN:Slot[1].Amt = -12.5\n  RETURN(PLN:Slot[1].Amt * 10)\n", "", -125) :- gap_slots(G).
 gap('Overlay larger than its STRING is an error',

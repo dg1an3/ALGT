@@ -109,6 +109,15 @@ decl_bytes(local(N, T, _), N, B) :- type_size_bytes(T, B).
 decl_bytes(field(N, T), N, B) :- type_size_bytes(T, B).
 decl_bytes(field(N, T, _), N, B) :- type_size_bytes(T, B).
 decl_bytes(array(N, T, Sz), N, B) :- integer(Sz), type_size_bytes(T, E), B is E * Sz.
+% A field of a FILE or GROUP with a prefix, as PRE:Field
+decl_bytes(file(_, P, _, Fs), QN, B) :- prefixed_field_bytes(P, Fs, QN, B).
+decl_bytes(group(_, P, Fs), QN, B) :- atom(P), P \== none, prefixed_field_bytes(P, Fs, QN, B).
+
+prefixed_field_bytes(P, Fs, QN, B) :-
+    is_list(Fs), member(F, Fs),
+    (   decl_bytes(F, N, B) -> atomic_list_concat([P, ':', N], QN)
+    ;   F = group(_, none, Sub) -> prefixed_field_bytes(P, Sub, QN, B)
+    ).
 
 type_size_bytes(T, B) :- atom(T), memberchk(T-B, [byte-1, short-2, ushort-2, long-4, ulong-4, signed-4, unsigned-4,
                                                    real-8, sreal-4, date-4, time-4]), !.
@@ -126,6 +135,8 @@ type_size_bytes(T, B) :- compound(T), T =.. [F, N|_], integer(N),
 % a prefix, Label:Name over Label:x.
 
 resolve_overlays(program(Files0, Groups0, Globals0, Map, Procs0), program(Files, Groups, Globals, Map, Procs)) :-
+    findall(Key-Ovs, ( sub_term(T, program(Files0, Groups0, Globals0, Map, Procs0)), likeable_overlays(T, Key, Ovs) ), Table),
+    b_setval(clarion_like_overlays, Table),
     overlay_decls(Files0, Files1),
     overlay_decls(Groups0, Groups1),
     overlay_decls(Globals0, Globals1),
@@ -140,6 +151,7 @@ is_overlay_decl(overlay_decl(_, _)).
 overlay_decls([], []).
 overlay_decls([D0|Ds0], Out) :-
     (   strip_overlays(D0, D, Ovs) -> true
+    ;   like_overlays(D0, Ovs) -> D = D0
     ;   D0 = over_array(N, T, Size, Base)
     ->  type_byte_size(T, B), D = overlay_decl(N, overlay(Base, 0, B, Size, scalar(T))), Ovs = []
     ;   overlay_term(D0, D), Ovs = []
@@ -187,6 +199,29 @@ overlay_fits(Label, P, N, Over, Size, Dim) :-
         throw(error(overlay_too_big(QN, Need, Len), context(parse_clarion/2, 'The overlay needs more bytes than the STRING it is OVER')))
     ).
 overlay_fits(_, _, _, _, _, _).
+
+% Name LIKE(PRE:Record)[,PRE(P)] / LIKE(Group): the overlays of the referenced
+% structure, as P:Name over P:x (Name:Name over Name:x without a PRE)
+like_overlays(like(Name, Ref, Attrs), Ovs) :- like_overlays_(Name, Ref, Attrs, Ovs).
+like_overlays(global(Name, like(Ref, Attrs), _), Ovs) :- like_overlays_(Name, Ref, Attrs, Ovs).
+
+like_overlays_(Name, Ref, Attrs, Ovs) :-
+    nb_current(clarion_like_overlays, Table), upcase_atom(Ref, U),
+    member(K-Src, Table), upcase_atom(K, U), !,
+    ( memberchk(pre(P), Attrs), P \== none -> true ; P = none ),
+    findall(overlay_decl(QN, overlay(QB, 0, Size, Dim, Layout)),
+            ( member(ov(N, Over, Size, Dim, Layout), Src), qualify(Name, P, N, QN), qualify(Name, P, Over, QB) ),
+            Ovs).
+
+% Overlays a LIKE can copy, keyed as LIKE names them
+likeable_overlays(file(N, P, _, Fs), Key, Ovs) :- is_list(Fs), field_overlays(Fs, Ovs), Ovs \== [],
+    ( atom_concat(P, ':Record', Key) ; atom_concat(N, ':Record', Key) ).
+likeable_overlays(group(N, _, Fs), N, Ovs) :- is_list(Fs), field_overlays(Fs, Ovs), Ovs \== [].
+
+field_overlays(Fs, Ovs) :-
+    findall(O, ( member(F, Fs), field_overlay(F, O) ), Ovs0), append(Ovs0, Ovs).
+field_overlay(overlay_group(N, Over, Dim, Sub), [ov(N, Over, Size, Dim, Layout)]) :- overlay_layout(Sub, Layout, Size).
+field_overlay(group(_, _, Sub), Ovs) :- is_list(Sub), field_overlays(Sub, Ovs).
 
 qualify(Label, P, N, QN) :- ( P == none -> atomic_list_concat([Label, ':', N], QN) ; atomic_list_concat([P, ':', N], QN) ).
 
