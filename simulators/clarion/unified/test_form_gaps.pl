@@ -162,6 +162,9 @@ gap('a GROUP parameter P:Ids without PRE is reached as Ids:Field',
     "IdsT GROUP,TYPE\nA LONG\nB LONG\n  END\n", "  S(IdsT P:Ids),LONG\n", "G GROUP(IdsT).\n",
     "  G.A = 4\n  G.B = 5\n  RETURN(S(G))\n",
     "S PROCEDURE(IdsT P:Ids)\n  CODE\n  Ids:B = Ids:B + 1\n  RETURN(Ids:A * 10 + Ids:B)\n", 46).
+gap('SELECT and CHOICE find a list control by name ignoring case',
+    "", "", "",
+    "  SELECT(?List:Item:Edit, 3)\n  R# = CHOICE(?LIST:ITEM:EDIT)\n  SELECT(?list:item:edit, 2)\n  RETURN(R# * 10 + CHOICE(?List:Item:Edit))\n", "", 32).
 gap('XOR',
     "", "", "", "  RETURN((1 XOR 0) * 1000 + (1 xor 1) * 100 + (0 XOR 0) * 10 + (2 = 2 XOR 3 = 4))\n", "", 1001).
 gap('INRANGE(value, low, high)',

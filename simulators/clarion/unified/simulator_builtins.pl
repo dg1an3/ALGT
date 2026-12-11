@@ -464,8 +464,8 @@ prop_key(T, P, Key) :- upcase_atom(P, UP), format(atom(Key), '{PROP}:~w:~w', [T,
 
 builtin_call('CHOICE', [ControlRef], StateIn, StateIn, Value) :-
     ( ControlRef = control_ref(Name) ->
-        atom_concat('__CHOICE__', Name, ChoiceKey),
-        ( get_var(ChoiceKey, StateIn, Value) -> true ; Value = 1 )
+        choice_key(Name, StateIn, ChoiceKey),
+        ( get_vars(StateIn, Vars), memberchk(var(ChoiceKey, V0), Vars) -> Value = V0 ; Value = 1 )
     ; Value = 1
     ).
 
@@ -1012,7 +1012,7 @@ builtin_call('SELECT', [_Control], StateIn, StateIn, none).
 builtin_call('SELECT', [ControlRef, IndexExpr], StateIn, StateOut, none) :-
     eval_expr(IndexExpr, StateIn, Index),
     ( ControlRef = control_ref(Name) ->
-        atom_concat('__CHOICE__', Name, ChoiceKey),
+        choice_key(Name, StateIn, ChoiceKey),
         set_var(ChoiceKey, Index, StateIn, StateOut)
     ; StateOut = StateIn
     ).
@@ -1241,3 +1241,12 @@ date_part(A, State, Part, R) :-
     ( Days =< 0 -> R = 0
     ; days_date(Days, date(Y, M, D)),
       ( Part == year -> R = Y ; Part == month -> R = M ; R = D ) ).
+
+% The variable holding a list control's selection: __CHOICE__Name, found ignoring case
+% (control names ignore case, as all Clarion names do), or made with this spelling
+choice_key(Name, State, Key) :-
+    atom_concat('__CHOICE__', Name, Key0), upcase_atom(Key0, U), get_vars(State, Vars),
+    (   memberchk(var(Key0, _), Vars) -> Key = Key0
+    ;   member(var(K, _), Vars), atom(K), upcase_atom(K, U) -> Key = K
+    ;   Key = Key0
+    ).
