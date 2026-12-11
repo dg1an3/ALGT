@@ -33,6 +33,7 @@ check(Label, Got, Expected) :-
 :- use_module(library(process)).
 :- include(test_fidelity).
 :- include(test_parse_coverage).
+:- include(test_examples).
 
 %------------------------------------------------------------
 % Parser Tests (via bridge)
@@ -2508,6 +2509,8 @@ main :-
     run_test(test_realform_b_runtime),
     run_test(test_realform_a_constructs),
     run_test(test_realform_a_runtime),
+    % Example projects exercise simulator features (dH, medical, RADAR)
+    run_test(test_example_rtmodel),
     % Summary
     test_count(Total),
     pass_count(Pass),
