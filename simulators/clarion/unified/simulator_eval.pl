@@ -31,10 +31,19 @@
 %% its elements in the bytes of the STRING Base.
 overlay_var(Name, State, Marker) :-
     atom(Name), get_vars(State, Vars),
+    (   overlay_named(Name, Vars, M) -> true
+    ;   % Group.Field of a structure without PRE: its overlays are named Group:Field
+        sub_atom(Name, B, 1, A, '.'), \+ ( sub_atom(Name, B1, 1, _, '.'), B1 > B ), !,
+        sub_atom(Name, 0, B, _, G), sub_atom(Name, _, A, 0, F), atomic_list_concat([G, ':', F], QN),
+        overlay_named(QN, Vars, M)
+    ),
+    Marker = M.
+
+overlay_named(Name, Vars, M) :-
     (   memberchk(var(Name, M), Vars) -> true
     ;   upcase_atom(Name, U), member(var(N, M), Vars), atom(N), upcase_atom(N, U) -> true
     ),
-    M = overlay(_, _, _, _, _), Marker = M.
+    M = overlay(_, _, _, _, _).
 
 overlay_get(Marker, Index, Field, State, Value) :-
     Marker = overlay(Base, _, _, _, _),
@@ -101,7 +110,8 @@ eval_expr(control_ref(Name), State, Value) :-
 % Array element access
 eval_expr(array_access(ArrayName, IndexExpr), State, Value) :-
     eval_expr(IndexExpr, State, Index),
-    get_var(ArrayName, State, ArrayVal),
+    ( get_var(ArrayName, State, ArrayVal) -> true
+    ; overlay_var(ArrayName, State, ArrayVal) ),       % Group.Field over Group:Field
     ( ArrayVal = array(_, _, _)
     -> array_read(ArrayName, ArrayVal, Index, Value)
     ; ArrayVal = overlay(_, _, _, _, _)

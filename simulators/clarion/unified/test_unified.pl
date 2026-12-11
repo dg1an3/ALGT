@@ -108,6 +108,18 @@ test_parse_controlflow :-
     length(ModProcs, N),
     check('control_flow.clw PROGRAM parse + bridge', N, 4).
 
+% The examples of declarations, literals and prototypes run, and Demo() gives what Clarion gives
+test_example_demos :-
+    forall(member(File-Expected,
+                  [ 'structures.clw'-"1,A1,3|10,2009,5,9|7,4,48|3.33|180.5,2,6|7,4",
+                    'literals_and_builtins.clw'-"2,9,255,xxx,<tag>|3,511,30,8|4,1,3,36|0,2,4|xor|2009,1,20,9",
+                    'procedure_features.clw'-"2|2,-1|10|main" ]),
+           ( atom_concat('../../../clarion_projects/clarion_examples/', File, Path),
+             read_file_to_string(Path, Src, []),
+             ( catch(exec_procedure(Src, 'Demo', [], R), E, R = error(E)) -> true ; R = failed ),
+             atom_concat(File, ' Demo()', Label),
+             check(Label, R, Expected) )).
+
 %------------------------------------------------------------
 % Parser Structural Tests (ported from prolog-interp)
 %------------------------------------------------------------
@@ -2330,6 +2342,7 @@ main :-
     run_test(test_parse_formdemo),
     run_test(test_parse_odbcstore),
     run_test(test_parse_controlflow),
+    run_test(test_example_demos),
     % Parser structural tests (ported from prolog-interp)
     run_test(test_parse_file_decl),
     run_test(test_parse_group_decl),

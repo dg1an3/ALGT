@@ -279,6 +279,15 @@ Tests: `test_form_gaps.pl` (one case per construct).
 - **Speed:** a procedure return no longer copies the caller's whole state in a `yall` lambda (copy_term on every global); a long run with many calls was over 90% copying.
 - **Not yet:** an OVER group without DIM is still flattened (its fields have their own storage), and DIM on a group without OVER still simulates one element.
 
+### 21. Declarations and literals from the shared include files (2026-12-11)
+Tests: `test_form_gaps.pl`; the examples `structures.clw`, `literals_and_builtins.clw` and `procedure_features.clw` in `clarion_projects/clarion_examples/`, whose `Demo()` results `test_example_demos` checks.
+- **Array fields in a FILE, GROUP or QUEUE:** `Name Type,DIM(n)` and `Name LIKE(x),DIM(n)` used to lose the DIM (a scalar field, silently). Now `expand_dim_fields/2` (after `resolve_constants/2`) turns each into a scalar overlay (`overlay_field`, see section 20) over a hidden field `Name$dim` declared just before it: a STRING for text elements, otherwise the internal type `BYTES`, which starts and CLEARs to zero bytes. So elements start at 0 (or spaces), `CLEAR`, `ADD`/`GET`, `=` and `:=:` carry them, and `SIZE` counts them. `Name Type,DIM(n),OVER(x)` is the same overlay over the sibling `x`. `LIKE(x),DIM(n)` takes the element type of `x` (a `PRE:Field` of a FILE, or of a GROUP/QUEUE with a PRE, or a global); an unknown `x` is a parse error (`like_dim`). Only one constant dimension (`dim_field` error otherwise). `Group.Field[i]` on a GROUP without PRE reaches the overlay `Group:Field`.
+- **Type EQUATEs:** `HANDLE EQUATE(UNSIGNED)` (also `SIGNED`, `BOOL`, and the plain types) makes `HANDLE` a type for globals, locals and structure fields (`resolve_type_aliases/2`, the first pass). `SIGNED`/`BOOL` are LONG, `UNSIGNED` is ULONG.
+- **Numbers:** binary `0101b` and octal `17o` / `17q` literals.
+- **Labels:** an EQUATE label may end in `$` or in colons (`RPT:SUM$`, `NEXT_BIT:::`), in declarations and in expressions. In an expression trailing colons count only when no name or number follows, so `S[I : J]` is a slice; `S[I:J]` without spaces reads the label `I:J`, as the compiler does.
+- **Prototypes and types:** `<*TypeName Name>` (an omittable by-reference QUEUE/GROUP of a named type) in MAP and PROCEDURE; type names with colons (`Item:Type`) in `QUEUE(T)`, `GROUP(T).`, and as the type of a label.
+- **Built-ins:** `YEAR`, `MONTH`, `DAY`. `SETTODAY(date)` / `SETCLOCK(time)` set what `TODAY()` / `CLOCK()` return (defaults 80000 and 0); a procedure's change stays after it returns (`'$system'(_)` variables are kept by `leave_frame`).
+
 ### 6. ADDRESS/MemCopy simulation
 - `ADDRESS(var)` returns a unique deterministic ID per variable name (the upper-cased name as a base-256 number; see section 13)
 - `MemCopy` (via `MODULE('kernel32')`) is the one external that needs no stub: a no-op in the simulator since Clarion code uses direct GROUP field assignments for the actual data movement; MemCopy only matters for passing structs to external callers via pointer
@@ -320,7 +329,7 @@ call_procedure(Session, ProcName, Args, Result, Session2).
 exec_program(Source, Events, Result).
 ```
 
-## Test Coverage (610 checks as of 2026-12-11; `test_fidelity_any_directory` fails on Windows, also on main: process_create rejects the quoted goal)
+## Test Coverage (624 checks as of 2026-12-11; `test_fidelity_any_directory` fails on Windows, also on main: process_create rejects the quoted goal)
 
 - **Parser + Bridge** (11): MEMBER parse, MathLib, SensorLib, DiagnosisStore, FormDemo, OdbcStore, control_flow.clw PROGRAM
 - **Arithmetic** (4): MathAdd, Multiply with various inputs

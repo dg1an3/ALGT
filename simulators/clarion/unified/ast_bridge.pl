@@ -198,6 +198,7 @@ type_size(pstring(N), size(N)) :- number(N), !.
 type_size(decimal(N), size(N)) :- number(N), !.
 type_size(decimal(N, P), size(N, P)) :- number(N), number(P), !.
 type_size(pdecimal(N), size(N)) :- number(N), !.
+type_size(bytes(N), size(N)) :- number(N), !.
 type_size(pdecimal(N, P), size(N, P)) :- number(N), number(P), !.
 type_size(_, none).
 
@@ -244,6 +245,7 @@ bridge_type_name(cstring, 'CSTRING').
 bridge_type_name(cstring(N), 'CSTRING') :- number(N).
 bridge_type_name(pstring, 'PSTRING').
 bridge_type_name(pstring(N), 'PSTRING') :- number(N).
+bridge_type_name(bytes(N), 'BYTES') :- number(N).   % hidden storage of an array field
 bridge_type_name(string, 'STRING').
 bridge_type_name(string(N), 'STRING') :- number(N).
 bridge_type_name(ref(T), TypeAtom) :- !, bridge_type_name(T, TypeAtom).

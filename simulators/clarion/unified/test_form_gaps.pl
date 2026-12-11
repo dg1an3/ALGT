@@ -103,8 +103,9 @@ gap('STRPOS: Wild + NoCase, Regular + NoCase, Simple, no match',
     "", 51200).
 gap('MAP prototype with PROC attribute, result ignored',
     "", "    Bump(LONG N), LONG, PROC\n", "C LONG\n", "  Bump(2)\n  C = Bump(3)\n  RETURN(C)\n", "Bump PROCEDURE(LONG N)\n  CODE\n  RETURN(N * 10)\n", 30).
-gap('DIM(EQUATE) on QUEUE fields parses (the dimension is not simulated)',
-    "N EQUATE(3)\nQ QUEUE,PRE(Q)\nA SHORT,  DIM(N)\nB LIKE(Q:A),DIM(N)\nC LONG\n END\n", "", "", "  Q:C = 4\n  RETURN(Q:C)\n", "", 4).
+gap('DIM(EQUATE) on QUEUE fields, LIKE of an array field',
+    "N EQUATE(3)\nQ QUEUE,PRE(Q)\nA SHORT,  DIM(N)\nB LIKE(Q:A),DIM(N)\nC LONG\n END\n", "", "",
+    "  Q:C = 4\n  Q:A[3] = 5\n  Q:B[2] = 6\n  RETURN(Q:C + Q:A[3] * 10 + Q:B[2] * 100 + SIZE(Q) * 1000)\n", "", 16654).
 gap('global with STATIC, THREAD attributes',
     "M:N LONG,STATIC,THREAD\nT SHORT(5),THREAD\n", "", "", "  M:N = 3\n  RETURN(M:N * 10 + T)\n", "", 35).
 gap('SETCURSOR does nothing',
@@ -118,6 +119,39 @@ gap('<n> escapes and {n} repeats in string literals and EQUATEs',
 gap('a FILE field''s NAME() is kept as its column',
     "F FILE,DRIVER('MEMORY'),PRE(FF)\nRecord RECORD\nA LONG,NAME('ColA')\nB STRING(4)\nBin STRING(8),NAME('Raw')\nG GROUP,DIM(2),OVER(Bin)\nX LONG\n  END\n  END\n  END\n", "", "",
     "  FF:Bin = '<1,0,0,0,2,0,0,0>'\n  RETURN(FF:G[2].X * 10 + FF:A)\n", "", 20).
+gap('SETTODAY and SETCLOCK set what TODAY and CLOCK return, also after the procedure that set them returns',
+    "", "    SetIt()\n", "D LONG\n",
+    "  D = TODAY() + CLOCK()\n  SetIt()\n  RETURN((TODAY() - 90000) * 1000000 + CLOCK() + D - 80000)\n",
+    "SetIt PROCEDURE()\n  CODE\n  SETTODAY(90002)\n  SETCLOCK(360001)\n", 2360001).
+gap('an omittable by-reference parameter of a QUEUE type, including a type name with a colon',
+    "RQ:Type QUEUE,TYPE\nN LONG\n  END\nQ RQ:Type\n", "    Cnt(<*RQ:Type P:Q>),LONG\n", "",
+    "  Q.N = 4\n  ADD(Q)\n  ADD(Q)\n  RETURN(Cnt(Q) * 10 + Cnt())\n",
+    "Cnt PROCEDURE(<*RQ:Type P:Q>)\n  CODE\n  IF OMITTED(P:Q) THEN RETURN(7).\n  RETURN(RECORDS(P:Q))\n", 27).
+gap('an EQUATE label ending in $ or in colons',
+    "RPT:SUM$ EQUATE(12030)\nNEXT_BIT::: EQUATE(8)\nRPT:OTHER EQUATE(5)\n", "", "S STRING(5)\nI LONG(2)\nJ LONG(3)\n",
+    "  S = 'abcde'\n  RETURN(RPT:OTHER + RPT:SUM$ + NEXT_BIT::: * 100000 + CHOOSE(S[I : J] = 'bc', 1000000, 0))\n", "", 1812035).
+gap('a type EQUATE (UNSIGNED, SIGNED, LONG) types globals, locals and GROUP fields',
+    "HANDLE EQUATE(UNSIGNED)\nINT EQUATE(SIGNED)\nWORD EQUATE(SHORT)\nG GROUP\nH HANDLE\nI INT\nW WORD\n  END\nX WORD\n", "", "L WORD\n",
+    "  G.H = 7\n  G.I = -3\n  G.W = 70000\n  X = 70001\n  L = 70002\n  RETURN(G.H * 1000 + G.I * 100 + (G.W - 4464) + (X - 4465) + (L - 4466) + SIZE(G))\n", "", 6710).
+gap('binary and octal literals',
+    "B1 EQUATE(00000101b)\n", "", "", "  RETURN(B1 * 100 + 17o + 11B * 1000)\n", "", 3515).
+gap('QUEUE(Type) and GROUP(Type) with a colon in the type name',
+    "Q:T QUEUE,TYPE\nN LONG\n  END\nG:T GROUP,TYPE\nA LONG\n  END\n", "", "Q QUEUE(Q:T)\nM LONG\n  END\nG GROUP(G:T).\n",
+    "  Q.N = 4\n  Q.M = 5\n  ADD(Q)\n  G.A = 6\n  RETURN(Q.N * 100 + Q.M * 10 + G.A)\n", "", 456).
+gap('YEAR, MONTH and DAY of a date',
+    "", "", "D LONG\n", "  D = DATE(1, 20, 2009)\n  RETURN(YEAR(D) * 10000 + MONTH(D) * 100 + DAY(D) + YEAR(0))\n", "", 20090120).
+gap('an array field in a prefixed QUEUE starts at zero and is kept by ADD and GET',
+    "", "", "Q QUEUE,PRE(QQ)\nDay LONG\nMarks SHORT,DIM(4)\nAmt REAL,DIM(2)\n  END\n",
+    "  QQ:Day = 1\n  QQ:Marks[4] = 9\n  QQ:Amt[2] = 2.5\n  ADD(Q)\n  CLEAR(Q)\n  R# = QQ:Marks[4] + QQ:Marks[1]\n  GET(Q, 1)\n  RETURN(R# * 1000 + QQ:Marks[4] * 100 + QQ:Marks[3] * 10 + QQ:Amt[2] * 2 + SIZE(QQ:Marks) * 10000)\n", "", 80905).
+gap('an array field in a GROUP: dotted access, string elements, record copy',
+    "", "", "G GROUP\nN LONG,DIM(3)\nS STRING(2),DIM(2)\n  END\nH LIKE(G)\n",
+    "  G.N[2] = 7\n  G.S[2] = 'ab'\n  H = G\n  RETURN(H.N[2] * 10 + H.N[1] + CHOOSE(G.S[1] = '' AND H.S[2] = 'ab', 1000, 0) + SIZE(G) * 100000)\n", "", 1601070).
+gap('an array field OVER a sibling STRING in a FILE record',
+    "F FILE,DRIVER('MEMORY'),PRE(F)\nRec RECORD\nRaw STRING(4)\nB BYTE,DIM(4),OVER(Raw)\n  END\n  END\n", "", "",
+    "  F:Raw = 'AB'\n  F:B[4] = 67\n  RETURN(F:B[1] * 1000 + F:B[2] + CHOOSE(F:Raw = 'AB C', 1000000, 0))\n", "", 1065066).
+gap('a LIKE(PRE:Field),DIM(n) field in a QUEUE',
+    "F FILE,DRIVER('MEMORY'),PRE(FF)\nRec RECORD\nDose REAL\n  END\n  END\n", "", "Q QUEUE,PRE(QQ)\nPer LIKE(FF:Dose),DIM(3)\n  END\n",
+    "  QQ:Per[3] = 1.5\n  ADD(Q)\n  CLEAR(Q)\n  GET(Q, 1)\n  RETURN(QQ:Per[3] * 2 + QQ:Per[1] + SIZE(QQ:Per))\n", "", 27).
 gap('XOR',
     "", "", "", "  RETURN((1 XOR 0) * 1000 + (1 xor 1) * 100 + (0 XOR 0) * 10 + (2 = 2 XOR 3 = 4))\n", "", 1001).
 gap('INRANGE(value, low, high)',

@@ -1110,7 +1110,12 @@ leave_frame(CallState, Inner, StateOut) :-
     % A helper, not a yall lambda: a lambda is copied on every call, and this
     % one would carry both assocs, i.e. every variable's value.
     foldl(keep_global(InnerKeys, ShadowAssoc, InnerAssoc), GlobalsBefore, [], GlobalsRev),
-    reverse(GlobalsRev, Globals),
+    reverse(GlobalsRev, Globals0),
+    % System settings ('$system'(Name), e.g. SETTODAY's date) outlive the procedure
+    % that first set them.
+    findall(V, ( member(V, InnerVars), V = var('$system'(_), _), \+ memberchk(V, Globals0) ), New0),
+    exclude([var(K, _)]>>memberchk(var(K, _), Globals0), New0, New),
+    append(Globals0, New, Globals),
     CallerFrame = frame(CallerKeys, Locals),
     ( CallerKeys == none
     -> Vars = Globals

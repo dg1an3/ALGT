@@ -16,6 +16,7 @@
 :- use_module(simulator_eval).
 :- use_module(storage_backend).
 :- use_module(clarion_types).
+:- use_module(clarion_dates, [days_date/2]).
 :- use_module(library(pcre), [re_matchsub/4]).
 
 :- discontiguous builtin_call/5.
@@ -248,11 +249,17 @@ builtin_call('SUB', [StrExpr, PosExpr, LenExpr], StateIn, StateIn, Result) :-
     ;  Result = ""
     ).
 
-% TODAY() - current date (mock Clarion date value)
-builtin_call('TODAY', [], StateIn, StateIn, 80000).
-
-% CLOCK() - current time (returns 0 for now)
-builtin_call('CLOCK', [], StateIn, StateIn, 0).
+% TODAY() / CLOCK(): the system date and time. Fixed (date 80000, time 0) so runs repeat,
+% until SETTODAY(date) / SETCLOCK(time) set them, as they set the system clock in Clarion.
+% The clock does not advance by itself.
+builtin_call('TODAY', [], StateIn, StateIn, D) :-
+    ( get_var('$system'(today), StateIn, D) -> true ; D = 80000 ).
+builtin_call('CLOCK', [], StateIn, StateIn, T) :-
+    ( get_var('$system'(clock), StateIn, T) -> true ; T = 0 ).
+builtin_call('SETTODAY', [A], StateIn, StateOut, none) :-
+    eval_expr(A, StateIn, V), D is integer(V), set_var('$system'(today), D, StateIn, StateOut).
+builtin_call('SETCLOCK', [A], StateIn, StateOut, none) :-
+    eval_expr(A, StateIn, V), T is integer(V), set_var('$system'(clock), T, StateIn, StateOut).
 
 % BAND/BOR/BXOR(a, b) - bitwise AND/OR/XOR
 builtin_call('BAND', [A, B], StateIn, StateIn, R) :-
@@ -270,6 +277,11 @@ builtin_call('DATE', [M, D, Y], StateIn, StateIn, R) :-
     date_time_stamp(date(VY, VM, VD, 0, 0, 0, 0, -, -), S),
     date_time_stamp(date(1800, 12, 28, 0, 0, 0, 0, -, -), S0),
     R is round((S - S0) / 86400).
+
+% YEAR/MONTH/DAY(date) - parts of a standard date; 0 gives 0
+builtin_call('YEAR', [A], StateIn, StateIn, R) :- date_part(A, StateIn, year, R).
+builtin_call('MONTH', [A], StateIn, StateIn, R) :- date_part(A, StateIn, month, R).
+builtin_call('DAY', [A], StateIn, StateIn, R) :- date_part(A, StateIn, day, R).
 
 % NAME(file) - the file's label (the NAME() attribute is not kept)
 builtin_call('NAME', [var(FileName)], StateIn, StateIn, FileName) :-
@@ -1224,3 +1236,8 @@ delete_nth0(N, [H|T], [H|R]) :-
     N1 is N - 1,
     delete_nth0(N1, T, R).
 
+date_part(A, State, Part, R) :-
+    eval_expr(A, State, V), Days is integer(V),
+    ( Days =< 0 -> R = 0
+    ; days_date(Days, date(Y, M, D)),
+      ( Part == year -> R = Y ; Part == month -> R = M ; R = D ) ).

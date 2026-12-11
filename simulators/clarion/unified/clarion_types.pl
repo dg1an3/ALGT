@@ -26,6 +26,7 @@
 text_type('STRING').
 text_type('CSTRING').
 text_type('PSTRING').
+text_type('BYTES').      % the storage of an array field: zero bytes, not spaces
 
 is_text(V) :- string(V), !.
 is_text(V) :- atom(V), V \== '$null$', V \== none, V \== omitted, V \== [].
@@ -65,6 +66,12 @@ coerce(_, _, Value, Value).
 coerce_('STRING', Size, V, S) :- !,
     text_string(V, S0),
     ( Size = size(N) -> fit(N, S0, S) ; S = S0 ).
+coerce_('BYTES', Size, V, S) :- !,
+    text_string(V, S0),
+    ( Size = size(N) -> string_length(S0, L),
+        ( L >= N -> sub_string(S0, 0, N, _, S)
+        ; Pad is N - L, length(Zs, Pad), maplist(=(0), Zs), string_codes(Z, Zs), string_concat(S0, Z, S) )
+    ; S = S0 ).
 coerce_(Type, Size, V, S) :-
     ( Type == 'CSTRING' ; Type == 'PSTRING' ), !,   % one byte is the terminator / length
     text_string(V, S0),
