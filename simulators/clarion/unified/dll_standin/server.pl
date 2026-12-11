@@ -13,7 +13,8 @@
 main :-
     current_prolog_flag(argv, [File|_]),
     read_file_to_string(File, Source, [encoding(iso_latin_1)]),
-    ( catch(init_session(Source, Session), E, true) -> true ; E = not_parsed ),
+    file_directory_name(File, Dir),
+    ( catch(init_session(Source, Session, [include_dirs([Dir])]), E, true) -> true ; E = not_parsed ),
     ( nonvar(E) -> format("~n@@E ~q~n", [E]) ; format("~n@@READY~n"), flush_output, loop(Session) ).
 
 loop(Session) :-

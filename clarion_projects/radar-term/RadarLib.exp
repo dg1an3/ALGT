@@ -14,3 +14,9 @@ EXPORTS
   RLGetPictureCount
   RLDeletePicture
   RLRangeToKm
+  RLReflectivityDbz
+  RLVipLevel
+  RLRingPoint
+  RLPointRangeKm
+  RLNewestPicture
+  RLLatestAtRange

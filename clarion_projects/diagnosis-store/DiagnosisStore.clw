@@ -48,6 +48,9 @@ FilePos   LONG(0)
     DSApproveDiagnosis(LONG,*CSTRING),LONG,C,NAME('DSApproveDiagnosis'),EXPORT
     DSDeleteDiagnosis(LONG),LONG,C,NAME('DSDeleteDiagnosis'),EXPORT
     DSListByPatient(LONG,LONG,LONG,LONG),LONG,C,NAME('DSListByPatient'),EXPORT
+    DSCountDiagnoses(),LONG,C,NAME('DSCountDiagnoses'),EXPORT
+    DSIcdCategory(*CSTRING),LONG,C,NAME('DSIcdCategory'),EXPORT
+    CountRecords(*FILE F),LONG,PRIVATE
   END
 
 FindRecord PROCEDURE(LONG id)
@@ -205,3 +208,34 @@ Offset LONG(0)
   END
   MemCopy(outCountPtr, ADDRESS(Count), SIZE(Count))
   RETURN 0
+
+! Records in the store, deleted ones included (they keep Status 2)
+DSCountDiagnoses PROCEDURE()
+  CODE
+  RETURN CountRecords(DiagFile)
+
+CountRecords PROCEDURE(*FILE F)
+N LONG(0)
+  CODE
+  SET(F)
+  LOOP
+    NEXT(F)
+    IF ERRORCODE() THEN BREAK.
+    N += 1
+  END
+  RETURN N
+
+! ICD-10 category of a code such as 'C50.9': the chapter letter's place in
+! the alphabet times 100 plus the two-digit category (C50 -> 350).
+! Leading blanks and lower case are accepted; -1 for a malformed code.
+DSIcdCategory PROCEDURE(*CSTRING icdCode)
+Txt     STRING(12)
+Letter  STRING(1)
+Digits  STRING(2)
+  CODE
+  Txt = UPPER(LEFT(icdCode))
+  Letter = Txt[1 : 1]
+  Digits = Txt[2 : 3]
+  IF Letter < 'A' OR Letter > 'Z' THEN RETURN -1.
+  IF NOT NUMERIC(Digits) THEN RETURN -1.
+  RETURN (VAL(Letter) - VAL('A') + 1) * 100 + DEFORMAT(Digits, @n2)

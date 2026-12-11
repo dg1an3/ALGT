@@ -239,7 +239,7 @@ Found by a parse-coverage survey:
 - **Limits:** arrays are lists, so large ones are slow (`DcInit` takes about 40 s; PenBeamIndens is not practical). `DIM` on a GROUP or RECORD field is parsed and dropped.
 
 ### 18. Running the projects' DLL tests without the DLL (2026-11-25)
-- `python3 dll_standin/run_dll_test.py ../../../clarion_projects/dh-mtl/test_mtllib.py` runs a project's Python test with `ctypes` replaced, so `CDLL('X.dll')` runs `X.clw` in the simulator. Passing: OptimLib, MtlLib, RtModelLib, MathLib.
+- `python3 dll_standin/run_dll_test.py ../../../clarion_projects/dh-mtl/test_mtllib.py` runs a project's Python test with `ctypes` replaced, so `CDLL('X.dll')` runs `X.clw` in the simulator. Passing: OptimLib, MtlLib, RtModelLib, MathLib (CI runs these four).
 - Numbers only: buffers, pointers and structures raise `NotImplementedError`.
 - A call the simulator cannot run stops the test. `--keep-going` returns 0 instead and always exits 1, because a check can pass by accident on that 0.
 
@@ -255,6 +255,12 @@ Found by a parse-coverage survey:
 - **`APPLICATION(...)`** is declared like a WINDOW; a window whose controls the parser cannot read (menus, toolbars) is skipped to its END and bridged as `window(Name, Title, [], [])`.
 - **Locals:** instance declarations (`Name ClassName`) accept colon-qualified labels and must be on one line (so `Code` / `WinMgr.Init()` is not read as an instance); unnamed group fields accept an offset (`SHORT(?Ctl+POPUP:SUBSTART)`).
 - **Result:** a multi-file program (main, form, stub classes, stub functions) parses and bridges with `include_dirs([ProgramDir, SystemIncludeDir])`. Running such a form is not yet attempted.
+
+### 20. Example projects follow the simulator (2026-12-11)
+- **`test_examples.pl`** (included by `test_unified.pl`) loads the dH, medical and RADAR example modules and runs the procedures that use simulator features, with the scenarios of the projects' own ctypes tests: RtModelLib plan review, DiagnosisStore counts and ICD categories, RadarLib echo levels, range rings and picture lookups, ModemLib parity, checksum, transfer time and redial. A module that does not load reports whether it failed to parse (and which procedure), to bridge, or to load; a call that fails is named.
+- **`check_example_coverage.py`** holds the feature catalogue and fails when a feature has no medical or RADAR use (unless waived with a reason) or a builtin in `simulator*.pl` is in no entry. CI runs it; `--markdown` prints the table for a PR.
+- **`init_session/3`** takes `parse_clarion/3` options, so `init_session(Src, S, [include_dirs([Dir])])` expands a module's INCLUDE files. `dll_standin/server.pl` passes the module's own directory.
+- **Known gaps found on the way:** `ROUND(x, order)` treats `order` as a count of decimals (Clarion's order is a power of ten, so `ROUND(x, 1)` is a whole number); `POWER` is not a Clarion builtin and `a ^ b` does not parse; COMPILE/OMIT conditions read only `defines(...)`, not EQUATE values (an EQUATE set to 1 still omits the block).
 
 ### 6. ADDRESS/MemCopy simulation
 - `ADDRESS(var)` returns a unique deterministic ID per variable name (the upper-cased name as a base-256 number; see section 13)
@@ -289,6 +295,7 @@ exec_procedure(Source, ProcName, Args, Result).
 ### Stateful session (DLL simulation)
 ```prolog
 init_session(Source, Session).
+init_session(Source, Session, [include_dirs(Dirs), defines(Pairs)]).
 call_procedure(Session, ProcName, Args, Result, Session2).
 ```
 
@@ -312,6 +319,7 @@ exec_program(Source, Events, Result).
 - **Clarion dates** (12): Day-number and time conversion, endpoints, a full 400-year cycle round-trips
 - **ODBC dates, SQLite** (29): Database date/time/datetime columns to `LONG`/`DATE`/`TIME`/`STRING` fields and back; inexact values refused with error 90; skipped as above
 - **StatsLib** (3): CASE with range matching (OF 0 TO 10), Classify function
+- **Example projects** (`test_examples.pl`): dH RtModelLib, DiagnosisStore, RadarLib and ModemLib procedures that use the catalogued features
 - **Qualified Names / Nested Groups** (5): Nested GROUP in FILE, nested GROUP in GROUP, QualNames.clw end-to-end (FILE+GROUP with sub-GROUPs and colon-chain prefixes)
 
 ## Running Tests

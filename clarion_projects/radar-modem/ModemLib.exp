@@ -8,3 +8,10 @@ EXPORTS
   MLGetBaud
   MLGetLastResult
   MLResultToText
+  MLParity
+  MLChecksum
+  MLIsDialCommand
+  MLTransferMs
+  MLTransferMsAt
+  MLDialWithRetry
+  MLGetRedialResult

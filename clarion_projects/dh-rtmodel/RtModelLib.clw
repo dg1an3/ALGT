@@ -12,6 +12,17 @@ MAX_BEAMS       EQUATE(100)
 MAX_STRUCTURES  EQUATE(8)
 MAX_HIST_BINS   EQUATE(256)
 MAX_VOX         EQUATE(4096)    ! Supports up to 64x64x1 grids
+RT_MODEL_NAME   EQUATE('RT_MODEL')
+RT_PI           EQUATE(3.14159265358979)
+RTMODEL_TRACE   EQUATE(0)       ! 1 compiles the DoseStat call counter
+
+! --- Structure types (dH/RT_MODEL CStructure::m_nType) ---
+  ITEMIZE(1),PRE(STYPE)
+Target    EQUATE
+OAR       EQUATE
+Avoid     EQUATE
+External  EQUATE
+  END
 
 ! --- Plan state ---
 PlActive      LONG(0)
@@ -55,6 +66,26 @@ HistBins      REAL,DIM(MAX_HIST_BINS)
 HistCumBins   REAL,DIM(MAX_HIST_BINS)
 HistBinCount  LONG(MAX_HIST_BINS)
 
+! --- Beam delivery order: by gantry angle, heaviest beam first at a tie ---
+BeamOrderQ    QUEUE,PRE(BOQ)
+Gantry          REAL
+Weight          REAL
+BeamIdx         LONG
+              END
+
+DoseStatCalls LONG(0)
+
+! --- Running dose statistics over a set of voxels ---
+DoseStatsClass  CLASS,TYPE
+Samples           ULONG
+Total             REAL
+Highest           REAL
+Lowest            REAL
+Reset             PROCEDURE
+AddSample         PROCEDURE(REAL dose)
+Mean              PROCEDURE,REAL
+                END
+
   MAP
     PlanInit(LONG gridW, LONG gridH, LONG gridD),LONG,C,NAME('PlanInit'),EXPORT
     PlanClose(),LONG,C,NAME('PlanClose'),EXPORT
@@ -81,6 +112,16 @@ HistBinCount  LONG(MAX_HIST_BINS)
     HistGetBinCount(),LONG,C,NAME('HistGetBinCount'),EXPORT
     HistGetBinValue(LONG binIdx),REAL,C,NAME('HistGetBinValue'),EXPORT
     HistGetCumBinValue(LONG binIdx),REAL,C,NAME('HistGetCumBinValue'),EXPORT
+    ! --- Plan review ---
+    PlanAddArc(LONG nBeams, LONG startGantry, LONG stepDeg, REAL weight),LONG,C,NAME('PlanAddArc'),EXPORT
+    PlanSortBeams(),LONG,C,NAME('PlanSortBeams'),EXPORT
+    PlanGetSortedBeam(LONG pos),LONG,C,NAME('PlanGetSortedBeam'),EXPORT
+    PlanBeamDirection(LONG beamIdx, LONG axis),REAL,C,NAME('PlanBeamDirection'),EXPORT
+    PlanEffectiveMu(REAL depth1, REAL dose1, REAL depth2, REAL dose2),REAL,C,NAME('PlanEffectiveMu'),EXPORT
+    PlanGetMeanDose(),REAL,C,NAME('PlanGetMeanDose'),EXPORT
+    PlanGetStructDoseStat(LONG sIdx, LONG statKind),REAL,C,NAME('PlanGetStructDoseStat'),EXPORT
+    PlanCheckStructure(LONG sIdx, REAL rxDose),LONG,C,NAME('PlanCheckStructure'),EXPORT
+    DoseStat(LONG statKind, <LONG sIdx>),REAL,PRIVATE
   END
 
 ! --- Helper: linear voxel index (1-based) ---
@@ -381,3 +422,189 @@ HistGetCumBinValue PROCEDURE(LONG binIdx)
   CODE
   IF binIdx < 1 OR binIdx > MAX_HIST_BINS THEN RETURN 0.
   RETURN HistCumBins[binIdx]
+
+! ============================================================================
+! Plan review
+! Port of the dH/RT_MODEL plan checks: arc beams, delivery order, beam
+! direction, dose statistics and per-structure constraint checks.
+! ============================================================================
+
+! --- Arc: nBeams beams from startGantry, stepDeg apart, wrapping at 360 ---
+! Returns the index of the first beam added.
+
+PlanAddArc PROCEDURE(LONG nBeams, LONG startGantry, LONG stepDeg, REAL weight)
+G     LONG
+First LONG(0)
+  CODE
+  IF PlActive = 0 THEN RETURN -1.
+  IF nBeams < 1 OR startGantry < 0 OR stepDeg < 0 THEN RETURN -3.
+  IF PlNumBeams + nBeams > MAX_BEAMS THEN RETURN -2.
+  G = startGantry % 360
+  LOOP nBeams TIMES
+    B# = PlanAddBeam(weight, G, 0, 0)
+    IF First = 0 THEN First = B#.
+    G = (G + stepDeg) % 360
+  END
+  RETURN First
+
+! --- Delivery order: ascending gantry angle, then descending weight ---
+
+PlanSortBeams PROCEDURE()
+I LONG
+  CODE
+  FREE(BeamOrderQ)
+  LOOP I = 1 TO PlNumBeams
+    IF BmInUse[I] = 0 THEN CYCLE.
+    BOQ:Gantry = BmGantry[I]
+    BOQ:Weight = BmWeight[I]
+    BOQ:BeamIdx = I
+    ADD(BeamOrderQ)
+  END
+  SORT(BeamOrderQ, +BOQ:Gantry, -BOQ:Weight)
+  ASSERT(RECORDS(BeamOrderQ) <= PlNumBeams, RT_MODEL_NAME & ': beam order has extra beams')
+  RETURN RECORDS(BeamOrderQ)
+
+PlanGetSortedBeam PROCEDURE(LONG pos)
+  CODE
+  IF pos < 1 OR pos > RECORDS(BeamOrderQ) THEN RETURN 0.
+  GET(BeamOrderQ, pos)
+  IF ERRORCODE() THEN RETURN 0.
+  RETURN BOQ:BeamIdx
+
+! --- Beam direction in the transverse plane: axis 1 = x (SIN), 2 = y (COS) ---
+
+PlanBeamDirection PROCEDURE(LONG beamIdx, LONG axis)
+Rad REAL
+  CODE
+  IF beamIdx < 1 OR beamIdx > PlNumBeams THEN RETURN 0.
+  IF axis < 1 OR axis > 2 THEN RETURN 0.
+  Rad = BmGantry[beamIdx] * RT_PI / 180
+  RETURN CHOOSE(axis = 1, SIN(Rad), COS(Rad))
+
+! --- Effective attenuation coefficient from two depth doses ---
+! dose2 = dose1 * e^(-mu * (depth2 - depth1))
+
+PlanEffectiveMu PROCEDURE(REAL depth1, REAL dose1, REAL depth2, REAL dose2)
+  CODE
+  IF dose1 <= 0 OR dose2 <= 0 OR depth2 = depth1 THEN RETURN 0.
+  RETURN LOGE(dose1 / dose2) / (depth2 - depth1)
+
+! --- Dose statistics ---
+
+DoseStatsClass.Reset PROCEDURE
+  CODE
+  SELF.Samples = 0
+  SELF.Total = 0
+  SELF.Highest = 0
+  SELF.Lowest = 0
+
+DoseStatsClass.AddSample PROCEDURE(REAL dose)
+  CODE
+  IF SELF.Samples = 0 OR dose > SELF.Highest THEN SELF.Highest = dose.
+  IF SELF.Samples = 0 OR dose < SELF.Lowest THEN SELF.Lowest = dose.
+  SELF.Samples += 1
+  SELF.Total += dose
+
+DoseStatsClass.Mean PROCEDURE
+  CODE
+  IF SELF.Samples = 0 THEN RETURN 0.
+  RETURN SELF.Total / SELF.Samples
+
+! statKind: 1 = mean, 2 = minimum, 3 = maximum, else the voxel count.
+! With sIdx omitted the statistic covers the whole grid.
+
+DoseStat PROCEDURE(LONG statKind, <LONG sIdx>)
+Stats  &DoseStatsClass
+Result REAL
+I      LONG
+NVox   LONG
+  CODE
+  COMPILE('!end-trace', RTMODEL_TRACE = 1)
+  DoseStatCalls += 1
+  !end-trace
+  IF PlActive = 0 THEN RETURN 0.
+  IF ~OMITTED(sIdx)
+    IF sIdx < 1 OR sIdx > PlNumStructs THEN RETURN 0.
+  END
+  Stats &= NEW(DoseStatsClass)
+  Stats.Reset()
+  NVox = PlGridW * PlGridH * PlGridD
+  LOOP I = 1 TO NVox
+    IF OMITTED(sIdx)
+      Stats.AddSample(DoseVoxels[I])
+    ELSIF RegionVox[(sIdx - 1) * MAX_VOX + I] > 0
+      Stats.AddSample(DoseVoxels[I])
+    END
+  END
+  CASE statKind
+  OF 1
+    Result = Stats.Mean()
+  OF 2
+    Result = Stats.Lowest
+  OF 3
+    Result = Stats.Highest
+  ELSE
+    Result = Stats.Samples
+  END
+  DISPOSE(Stats)
+  RETURN Result
+
+PlanGetMeanDose PROCEDURE()
+  CODE
+  RETURN DoseStat(1)
+
+PlanGetStructDoseStat PROCEDURE(LONG sIdx, LONG statKind)
+  CODE
+  RETURN DoseStat(statKind, sIdx)
+
+! --- Constraint check for one structure against the prescription ---
+! Target: 0 if >= 95% of its voxels get >= 95% of rxDose, 1 if 90-94%, else 2.
+! OAR / Avoid: 0 if no voxel exceeds rxDose, else 2. External: always 0.
+! Negative: no plan (-1), bad structure (-2), bad dose (-3), empty structure (-4).
+
+PlanCheckStructure PROCEDURE(LONG sIdx, REAL rxDose)
+Covered     LONG(0)
+InRegion    LONG(0)
+CoveragePct LONG(0)
+Verdict     LONG(0)
+RegionMax   REAL(0)
+Base        LONG
+Total       LONG
+I           LONG
+  CODE
+  IF PlActive = 0 THEN RETURN -1.
+  IF sIdx < 1 OR sIdx > PlNumStructs THEN RETURN -2.
+  IF rxDose <= 0 THEN RETURN -3.
+  Total = PlGridW * PlGridH * PlGridD
+  Base = (sIdx - 1) * MAX_VOX
+  DO CountCovered
+  IF InRegion = 0 THEN RETURN -4.
+  CASE StType[sIdx]
+  OF STYPE:Target
+    CoveragePct = INT(Covered * 100 / InRegion)
+    CASE CoveragePct
+    OF 95 TO 100
+      Verdict = 0
+    OF 90 TO 94
+      Verdict = 1
+    ELSE
+      Verdict = 2
+    END
+  OF STYPE:OAR OROF STYPE:Avoid
+    Verdict = CHOOSE(RegionMax <= rxDose, 0, 2)
+  ELSE
+    Verdict = 0
+  END
+  RETURN Verdict
+
+CountCovered ROUTINE
+  DATA
+Thresh REAL
+  CODE
+  Thresh = 0.95 * rxDose
+  LOOP I = 1 TO Total
+    IF RegionVox[Base + I] <= 0 THEN CYCLE.
+    InRegion += 1
+    IF DoseVoxels[I] >= Thresh THEN Covered += 1.
+    IF DoseVoxels[I] > RegionMax THEN RegionMax = DoseVoxels[I].
+  END

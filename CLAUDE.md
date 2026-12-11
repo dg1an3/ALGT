@@ -293,3 +293,21 @@ cd mcp_servers/python_dll
 - Geometric calculations must be precise
 - Always maintain test coverage
 - Don't weaken assertions without justification
+
+### Examples follow the simulator
+Every Clarion simulator enhancement ships with its use in the example projects,
+so the simulator is only trusted on features that real-shaped code exercises:
+- Use the new feature idiomatically in a **medical** example (the dH ports
+  `dh-*` first, then `brimstone-*`, `penbeam-*`, `treatment-offset`,
+  `diagnosis-store`, `bisim-template`) **and** a **RADAR** example
+  (`radar-term`, `radar-modem`, `radar-picdb`).
+- Add the export to the project's `.exp`, a check to its Python ctypes test,
+  and the same scenario to `simulators/clarion/unified/test_examples.pl`.
+- Add the feature to `FEATURES` in
+  `simulators/clarion/unified/check_example_coverage.py`. CI runs it and fails
+  on a feature no medical or RADAR example uses, and on a simulator builtin
+  that no entry names. Waive a group only with the reason no idiomatic use
+  exists there (for example, keyed files need a driver the DOS-driver DLLs
+  don't link).
+- The Windows build and ctypes tests can't run in CI; note in the PR whether
+  you built the changed DLLs.
