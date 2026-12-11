@@ -33,6 +33,7 @@ check(Label, Got, Expected) :-
 :- use_module(library(process)).
 :- include(test_fidelity).
 :- include(test_parse_coverage).
+:- include(test_form_gaps).
 
 %------------------------------------------------------------
 % Parser Tests (via bridge)
@@ -2497,6 +2498,7 @@ main :-
     run_test(test_byref_params),
     % Language semantics
     run_test(test_fidelity),
+    run_test(test_form_gaps),
     run_test(test_fidelity_calls),
     run_test(test_parse_coverage),
     run_test(test_fidelity_stubs),

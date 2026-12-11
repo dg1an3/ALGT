@@ -13,6 +13,7 @@
 
 :- set_prolog_flag(double_quotes, codes).
 :- use_module(library(option), [option/3]).
+:- use_module(library(occurs), [sub_term/2]).
 :- use_module(library(dcg/basics), [string_without//2]).
 :- use_module(clarion_preproc, [preprocess_codes/4]).
 :- discontiguous top_decl_item//1.
@@ -95,7 +96,66 @@ parse_clarion(Source, AST, Options) :-
     option(include_dirs(IncDirs), Options, []),
     preprocess_codes(Codes0, Defines, IncDirs, Codes),
     phrase(program(AST0), Codes),
-    resolve_constants(AST0, AST).
+    resolve_constants(AST0, AST1),
+    resolve_types(AST1, AST).
+
+%% ==========================================================================
+%% GROUP/QUEUE types
+%% ==========================================================================
+% A GROUP or QUEUE declared ,TYPE is a layout: QUEUE(T) and GROUP(T) start with
+% T's fields, and a label declared with T as its type (ItemQ  ItemQType)
+% is a QUEUE (T a queue type) or a group LIKE(T). Types may be used before
+% they are declared, and anywhere (globals, locals, routine DATA).
+
+resolve_types(AST0, AST) :-
+    findall(N-K-Fs, ( sub_term(T, AST0), type_struct(T, N, K, Fs0), memberchk(type_decl, Fs0),
+                      exclude(==(type_decl), Fs0, Fs) ), Types),
+    findall(Ref-Fs, ( sub_term(T, AST0), likeable(T, Ref, Fs) ), Likes),
+    b_setval(clarion_like_targets, Likes),
+    rewrite_types(AST0, Types, AST).
+
+% Structures a field LIKE(Ref) can copy: PRE:Record / Label:Record of a FILE, and a GROUP
+likeable(file(N, P, _, Fs), Ref, Fs) :- is_list(Fs), ( atom_concat(P, ':Record', Ref) ; atom_concat(N, ':Record', Ref) ).
+likeable(group(N, _, Fs), N, Fs) :- is_list(Fs).
+
+type_struct(group(N, _, Fs), N, group, Fs) :- is_list(Fs).
+type_struct(queue(N, Fs), N, queue, Fs) :- is_list(Fs).
+type_struct(queue(N, _, Fs), N, queue, Fs) :- is_list(Fs).
+
+rewrite_types(T, _, T) :- \+ compound(T), !.
+rewrite_types(global_instance(N, C), Types, T) :- type_named(C, Types, K, Fs), !, typed_label(K, N, C, Fs, Types, global, T).
+rewrite_types(instance_var(N, C), Types, T) :- type_named(C, Types, K, Fs), !, typed_label(K, N, C, Fs, Types, local, T).
+rewrite_types(T0, Types, T) :-
+    type_struct(T0, _, _, Fs0), !,
+    expand_fields(Fs0, Types, Fs),
+    T0 =.. [F|As0], append(As1, [_], As0),
+    rewrite_types_list(As1, Types, As2), append(As2, [Fs], As),
+    T =.. [F|As].
+rewrite_types(T0, Types, T) :-
+    T0 =.. [F|As0], rewrite_types_list(As0, Types, As), T =.. [F|As].
+
+rewrite_types_list([], _, []).
+rewrite_types_list([A0|As0], Types, [A|As]) :- rewrite_types(A0, Types, A), rewrite_types_list(As0, Types, As).
+
+type_named(C, Types, K, Fs) :- upcase_atom(C, U), member(N-K-Fs, Types), upcase_atom(N, U), !.
+
+expand_fields([], _, []).
+expand_fields([type_decl|Fs0], Types, Fs) :- !, expand_fields(Fs0, Types, Fs).
+expand_fields([type_base(B)|Fs0], Types, Fs) :- !,
+    ( type_named(B, Types, _, BFs0) -> expand_fields(BFs0, Types, BFs) ; BFs = [] ),
+    expand_fields(Fs0, Types, Fs1), append(BFs, Fs1, Fs).
+% A field LIKE(PRE:Record) or LIKE(Group) is a group of the referenced fields
+expand_fields([field(N, like(Ref, _))|Fs0], Types, [group(N, none, Sub)|Fs]) :-
+    nb_current(clarion_like_targets, Likes), upcase_atom(Ref, U),
+    member(R-Sub0, Likes), upcase_atom(R, U), !,
+    expand_fields(Sub0, Types, Sub), expand_fields(Fs0, Types, Fs).
+expand_fields([F0|Fs0], Types, [F|Fs]) :- rewrite_types(F0, Types, F), expand_fields(Fs0, Types, Fs).
+
+% A label typed by a QUEUE type is a queue (no PRE: its fields are reached as Label:Field);
+% one typed by a GROUP type is LIKE(Type).
+typed_label(queue, N, _, Fs0, Types, _, queue(N, Fs)) :- !, expand_fields(Fs0, Types, Fs).
+typed_label(group, N, C, _, _, global, global(N, like(C, []), 0)).
+typed_label(group, N, C, _, _, local, like(N, C, [])).
 
 %% ==========================================================================
 %% Constant expressions
@@ -208,29 +268,45 @@ top_decl_item(file(Name, Prefix, Attrs, Fields)) -->
 % GROUP declaration
 top_decl_item(group(Name, Prefix, Fields)) -->
     ident(Name), ws, kw("GROUP"), ws, !,
-    group_local_attrs(Prefix), ws,    % PRE, OVER and TYPE
-    field_list(Fields), ws,
-    end_or_dot.
+    type_base(Base), ws,
+    group_local_attrs(Prefix, IsType), ws,    % PRE, OVER and TYPE
+    field_list(Fields0), ws,
+    end_or_dot,
+    { type_markers(Base, IsType, Fields0, Fields) }.
 
 % QUEUE declaration (with optional ,PRE(prefix) and END or . terminator)
 top_decl_item(Queue) -->
     ident(Name), ws, kw("QUEUE"), ws, !,
-    queue_attrs(Prefix), ws,
-    field_list(Fields), ws,
+    type_base(Base), ws,
+    queue_attrs(Prefix, IsType), ws,
+    field_list(Fields0), ws,
     end_or_dot,
-    { queue_term(Name, Prefix, Fields, Queue) }.
+    { type_markers(Base, IsType, Fields0, Fields),
+      queue_term(Name, Prefix, Fields, Queue) }.
+
+% QUEUE(Type) / GROUP(Type): the base type's fields come first (see resolve_types/2)
+type_base(Base) --> "(", ws, word(Base), ws, ")", !.
+type_base(none) --> [].
+
+% Markers in the field list, removed by resolve_types/2:
+% type_base(T) stands for T's fields; type_decl marks a ,TYPE declaration.
+type_markers(Base, IsType, Fields0, Fields) :-
+    ( Base == none -> F1 = Fields0 ; F1 = [type_base(Base)|Fields0] ),
+    ( IsType == true -> Fields = [type_decl|F1] ; Fields = F1 ).
 
 % queue(Name, Fields), or queue(Name, Prefix, Fields) when it has a PRE
 queue_term(Name, none, Fields, queue(Name, Fields)) :- !.
 queue_term(Name, Prefix, Fields, queue(Name, Prefix, Fields)).
 
 % QUEUE attributes in any order, e.g. ,PRE(Q) ,TYPE ,THREAD ,NAME('x'). Only PRE is kept.
-queue_attrs(Pre) --> queue_attr_list(none, Pre).
-queue_attr_list(Pre0, Pre) --> ",", ws, queue_attr(Pre0, Pre1), ws, queue_attr_list(Pre1, Pre).
-queue_attr_list(Pre, Pre) --> [].
-queue_attr(_, Pre) --> kw("PRE"), ws, "(", ws,
+queue_attrs(Pre) --> queue_attrs(Pre, _).
+queue_attrs(Pre, IsType) --> queue_attr_list(none-false, Pre-IsType).
+queue_attr_list(S0, S) --> ",", ws, queue_attr(S0, S1), ws, queue_attr_list(S1, S).
+queue_attr_list(S, S) --> [].
+queue_attr(_-T, Pre-T) --> kw("PRE"), ws, "(", ws,
     ( ident(Pre) ; { Pre = none } ), ws, ")".
-queue_attr(Pre, Pre) --> word(_), ( ws, "(", star(attr_arg_char, _), ")" ; [] ).
+queue_attr(Pre-_, Pre-true) --> kw("TYPE"), !.
+queue_attr(S, S) --> word(_), ( ws, "(", star(attr_arg_char, _), ")" ; [] ).
 % a character inside an attribute's parenthesised argument (not nested)
 attr_arg_char(C) --> [C], { C \== 0'), C \== 0'\n }.
 
@@ -786,9 +862,11 @@ inline_group_attr(pre(P)) --> kw("PRE"), ws, "(", ws, ( ident(P) ; { P = none } 
 inline_group_attr(dim(N)) --> kw("DIM"), ws, "(", ws, number(N), ws, ")".
 
 % Group/Queue local attrs: handles ,OVER, ,PRE, ,TYPE in any combination
-group_local_attrs(Prefix) --> ",", ws, group_local_attr_list(Attrs),
-    { ( member(pre(P), Attrs) -> Prefix = P ; Prefix = none ) }.
-group_local_attrs(none) --> [].
+group_local_attrs(Prefix) --> group_local_attrs(Prefix, _).
+group_local_attrs(Prefix, IsType) --> ",", ws, group_local_attr_list(Attrs), !,
+    { ( member(pre(P), Attrs) -> Prefix = P ; Prefix = none ),
+      ( memberchk(type, Attrs) -> IsType = true ; IsType = false ) }.
+group_local_attrs(none, false) --> [].
 
 group_local_attr_list([A|As]) --> group_local_attr(A), ws,
     ( ",", ws, group_local_attr_list(As) ; { As = [] } ).
@@ -910,11 +988,12 @@ local_vars([]) --> [].
 % Local QUEUE declaration: Name QUEUE[(BaseType)][,PRE(x)][,TYPE]
 local_var(Queue) -->
     ident(Name), ws, kw("QUEUE"), ws, !,
-    ( "(", ws, word(_), ws, ")" ; [] ), ws,
-    queue_attrs(Prefix), ws,
-    field_list(Fields), ws,
+    type_base(Base), ws,
+    queue_attrs(Prefix, IsType), ws,
+    field_list(Fields0), ws,
     end_or_dot,
-    { queue_term(Name, Prefix, Fields, Queue) }.
+    { type_markers(Base, IsType, Fields0, Fields),
+      queue_term(Name, Prefix, Fields, Queue) }.
 
 % Local WINDOW declaration — parse title then skip body
 % Use callable_name instead of ident because the variable name may match the WINDOW keyword
@@ -932,10 +1011,11 @@ local_var(like(Name, Base, [])) -->
 % Local GROUP declaration: Name GROUP[(BaseType)][,OVER(x)][,PRE(x)][,TYPE]
 local_var(group(Name, Prefix, Fields)) -->
     ident(Name), ws, kw("GROUP"), ws, !,
-    ( "(", ws, word(_), ws, ")" ; [] ), ws,
-    group_local_attrs(Prefix), ws,
-    field_list(Fields), ws,
-    end_or_dot.
+    type_base(Base), ws,
+    group_local_attrs(Prefix, IsType), ws,
+    field_list(Fields0), ws,
+    end_or_dot,
+    { type_markers(Base, IsType, Fields0, Fields) }.
 
 % Local LIKE declaration: Name LIKE(Ref)[,PRE(p)][,DIM(n)]...
 % Must precede instance_var, which would otherwise read LIKE as a class name.

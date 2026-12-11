@@ -586,6 +586,7 @@ bridge_stmt(ref_assign(Var, Expr), ref_assign(Var, expr(BExpr))) :- !,
     bridge_expr(Expr, BExpr).
 
 % Catch-all: pass through
+bridge_stmt(assign_by_name(T, S), assign_by_name(T, S)) :- !.
 bridge_stmt(S, S) :-
     format(user_error, "Warning: ast_bridge unhandled statement: ~w~n", [S]).
 

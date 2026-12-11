@@ -1,0 +1,105 @@
+%============================================================
+% test_form_gaps.pl - Structure, array and built-in constructs that a
+% large legacy form uses, which parsed but did not run, or did not parse.
+%
+% Included by test_unified.pl. Same case format as test_fidelity.pl:
+% gap(Label, Globals, Map, Locals, Code, Procs, Expected).
+% Expected values are Claude's understanding of Clarion; byte layouts
+% (little-endian integers, packed decimals) are not checked against the
+% compiler.
+%============================================================
+
+test_form_gaps :-
+    format("~nForm gap tests:~n"),
+    forall(gap(Label, G0, Map, Loc, Code, Procs, Exp),
+           ( ( G0 = files(Extra) -> fid_files(F), string_concat(F, Extra, G) ; G = G0 ),
+             run_fid(fid(Label, G, Map, Loc, Code, Procs, Exp)) )).
+
+gap_window("W WINDOW('w'),AT(0,0,10,10)\n BUTTON('a'),AT(0,0,1,1),USE(?A)\n BUTTON('b'),AT(0,0,1,1),USE(?B)\n BUTTON('l'),AT(0,0,1,1),USE(?L:Item:Edit)\n END\n").
+
+gap_slots("Plan FILE,DRIVER('TOPSPEED'),PRE(PLN),CREATE\nKeyID KEY(PLN:ID),PRIMARY\nRecord RECORD\nID LONG\nBin STRING(24)\nSlot GROUP,DIM(4),OVER(Bin)\nAmt PDECIMAL(7,2)\nKind SHORT\n END\nTail SHORT\n END\n END\n").
+
+% --- A :=: B copies the fields with matching names ---
+gap(':=: group to group by name',
+    "A GROUP,PRE(A)\nX LONG\nY LONG\n END\nB GROUP,PRE(B)\nY LONG\nZ LONG\n END\n", "", "",
+    "  A:X = 1\n  B:Y = 5\n  B:Z = 6\n  A :=: B\n  RETURN(A:X * 100 + A:Y)\n", "", 105).
+gap(':=: record to group by name',
+    files("C GROUP,PRE(C)\nID LONG\nOther LONG\n END\n"), "", "",
+    "  ITM:ID = 3\n  C:Other = 4\n  C :=: ITM:Record\n  RETURN(C:ID * 10 + C:Other)\n", "", 34).
+gap(':=: PRE:Record to PRE:Record',
+    files("SQ QUEUE,PRE(SQ)\nID LONG\nN SHORT\n END\n"), "", "",
+    "  ITM:ID = 9\n  SQ:N = 2\n  SQ:Record :=: ITM:Record\n  RETURN(SQ:ID * 10 + SQ:N)\n", "", 92).
+
+% --- QUEUE(Type), GROUP(Type) and a label typed by a QUEUE/GROUP type ---
+gap('QUEUE(Type) has the type''s fields',
+    "T GROUP,TYPE\nX LONG\n END\nQ QUEUE(T),PRE(Q)\n END\n", "", "",
+    "  Q:X = 4\n  ADD(Q)\n  Q:X = 0\n  GET(Q, 1)\n  RETURN(Q:X)\n", "", 4).
+gap('GROUP(Type) has the type''s fields',
+    "T GROUP,TYPE\nX LONG\nY LONG\n END\nG GROUP(T),PRE(G)\n END\n", "", "",
+    "  G:Y = 3\n  RETURN(G:Y)\n", "", 3).
+gap('label typed by a QUEUE type is a queue',
+    "QT QUEUE,TYPE\nSeq SHORT\n END\nWQ QT\n", "", "",
+    "  WQ:Seq = 2\n  ADD(WQ)\n  RETURN(RECORDS(WQ) * 10 + WQ:Seq)\n", "", 12).
+
+% --- A QUEUE field LIKE(PRE:Record) is a group of the record's fields ---
+gap('QUEUE field LIKE(Record) opens into fields',
+    files("SQ QUEUE,PRE(SQ)\nRecord LIKE(ITM:Record)\nN SHORT\n END\n"), "", "",
+    "  SQ:ID = 9\n  SQ:N = 1\n  ADD(SQ)\n  CLEAR(SQ)\n  GET(SQ, 1)\n  RETURN(SQ:ID * 10 + SQ:N)\n", "", 91).
+gap('QUEUE field LIKE(Record) :=: the record',
+    files("SQ QUEUE,PRE(SQ)\nRecord LIKE(ITM:Record)\nN SHORT\n END\n"), "", "",
+    "  ITM:ID = 7\n  SQ:Record :=: ITM:Record\n  RETURN(SQ:ID)\n", "", 7).
+
+% --- A global named with a file's prefix ---
+gap('global named PRE:Field:Suffix beside the file',
+    files("ITM:Nm:Entry LONG\n"), "", "",
+    "  ITM:Nm:Entry = 5\n  ITM:ID = 2\n  RETURN(ITM:Nm:Entry * 10 + ITM:ID)\n", "", 52).
+gap('global LIKE(PRE:Field) named with the prefix',
+    files("ITM:ID:Entry LIKE(ITM:ID)\n"), "", "",
+    "  ITM:ID:Entry = 6\n  RETURN(ITM:ID:Entry)\n", "", 6).
+
+% --- Built-ins and statements ---
+gap('ADD(Queue, Key) inserts in key order',
+    "Q QUEUE,PRE(Q)\nK LONG\n END\n", "", "",
+    "  Q:K = 3\n  ADD(Q, Q:K)\n  Q:K = 1\n  ADD(Q, Q:K)\n  Q:K = 2\n  ADD(Q, Q:K)\n  GET(Q, 1)\n  A# = Q:K\n  GET(Q, 3)\n  RETURN(A# * 10 + Q:K)\n", "", 13).
+gap('MAXIMUM(array, 1)',
+    "A LONG,DIM(7)\n", "", "", "  RETURN(MAXIMUM(A, 1))\n", "", 7).
+gap('DIM(a,b) array, A[i,j] and MAXIMUM per dimension',
+    "A LONG,DIM(2,3)\n", "", "",
+    "  A[2,3] = 5\n  A[1,3] = 1\n  RETURN(A[2,3] + A[1,3] * 1000 + MAXIMUM(A, 1) * 10 + MAXIMUM(A, 2) * 100)\n", "", 1325).
+gap('DIM(SIZE(field)) is a constant',
+    "S STRING(12)\n", "", "B BYTE,DIM(SIZE(S)),OVER(S)\n", "  RETURN(MAXIMUM(B, 1))\n", "", 12).
+gap('SELECT(?) and DISPLAY(first, last) run',
+    G, "", "", "  SELECT(?)\n  DISPLAY(?A, ?B)\n  RETURN(1)\n", "", 1) :- gap_window(G).
+gap('SELECT(?Ctl:With:Colons, n) sets CHOICE',
+    G, "", "", "  SELECT(?L:Item:Edit, 3)\n  RETURN(CHOICE(?L:Item:Edit))\n", "", 3) :- gap_window(G).
+
+% --- A queue buffer and a group of the same type assign to each other ---
+gap('group = queue buffer and back',
+    "T GROUP,TYPE\nX LONG\nY LONG\n END\nQ QUEUE(T),PRE(Q)\n END\nG GROUP(T),PRE(G)\n END\n", "", "",
+    "  Q:X = 1\n  Q:Y = 2\n  G = Q\n  Q:X = 0\n  Q = G\n  RETURN(G:Y * 10 + Q:X)\n", "", 21).
+
+% --- PDECIMAL keeps its scale; equal values have equal record images ---
+gap('PDECIMAL(7,2) rounds to 2 places',
+    "D PDECIMAL(7,2)\n", "", "", "  D = 1 / 3\n  RETURN(D * 100)\n", "", 33).
+gap('PDECIMAL 1800 and 3600/2.0 give the same record image',
+    "Acct FILE,DRIVER('TOPSPEED'),PRE(ACC),CREATE\nRecord RECORD\nD PDECIMAL(7,2)\nN SHORT\n END\n END\nS STRING(40)\n", "", "",
+    "  ACC:D = 1800\n  S = ACC:Record\n  ACC:D = 3600 / 2.0\n  IF S = ACC:Record THEN RETURN(1).\n  RETURN(0)\n", "", 1).
+
+% --- A DIM'd GROUP OVER a STRING in a record: fields live in the string's bytes ---
+gap('DIM''d GROUP OVER string: element fields',
+    G, "", "", "  PLN:Slot[2].Amt = 180\n  PLN:Slot[3].Kind = 2\n  RETURN(PLN:Slot[2].Amt + PLN:Slot[3].Kind)\n", "", 182) :- gap_slots(G).
+gap('DIM''d GROUP OVER string: BYTE array over the same string sees the bytes',
+    G, "", "B BYTE,DIM(24),OVER(PLN:Bin)\n", "  PLN:Slot[2].Kind = 7\n  RETURN(B[11])\n", "", 7) :- gap_slots(G).
+gap('DIM''d GROUP OVER string: zeroing the bytes clears the element',
+    G, "", "B BYTE,DIM(24),OVER(PLN:Bin)\nI LONG\n",
+    "  PLN:Slot[2].Kind = 7\n  PLN:Slot[2].Amt = 200\n  LOOP I = 7 TO 12\n    B[I] = 0\n  END\n  RETURN(PLN:Slot[2].Kind + PLN:Slot[2].Amt)\n", "", 0) :- gap_slots(G).
+gap('DIM''d GROUP OVER string: MAXIMUM and SIZE',
+    G, "", "", "  RETURN(MAXIMUM(PLN:Slot, 1) * 1000 + SIZE(PLN:Slot[1]) * 100 + SIZE(PLN:Bin))\n", "", 4624) :- gap_slots(G).
+gap('DIM''d GROUP OVER string: CLEAR(element)',
+    G, "", "", "  PLN:Slot[2].Amt = 180\n  PLN:Slot[3].Amt = 90\n  CLEAR(PLN:Slot[2])\n  RETURN(PLN:Slot[2].Amt + PLN:Slot[3].Amt)\n", "", 90) :- gap_slots(G).
+gap('DIM''d GROUP OVER string: fields after the overlay keep their place',
+    G, "", "", "  PLN:Tail = 5\n  PLN:Slot[4].Kind = 3\n  RETURN(PLN:Tail * 10 + PLN:Slot[4].Kind)\n", "", 53) :- gap_slots(G).
+gap('DIM''d GROUP OVER string: the record copies with its bytes',
+    G, "", "",
+    "  PLN:Slot[2].Amt = 180\n  SQ:Record :=: PLN:Record\n  ADD(SQ)\n  CLEAR(PLN:Record)\n  GET(SQ, 1)\n  PLN:Record :=: SQ:Record\n  RETURN(PLN:Slot[2].Amt)\n", "", 180) :-
+    gap_slots(S), string_concat(S, "SQ QUEUE,PRE(SQ)\nRecord LIKE(PLN:Record)\n END\n", G).

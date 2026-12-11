@@ -569,9 +569,25 @@ exec_statement(select(_), State, State, normal) :- !.
 exec_statement(beep, State, State, normal) :- !.
 exec_statement(display, State, State, normal) :- !.
 
+% Target :=: Source: each Target field takes the Source field of the same name
+% (prefixes are not part of the name; names are compared ignoring case)
+exec_statement(assign_by_name(Target, Source), StateIn, StateOut, normal) :- !,
+    (   struct_values(Source, StateIn, SFs, SVs),
+        struct_values(Target, StateIn, TFs, TVs0)
+    ->  maplist(by_name_value(SFs, SVs), TFs, TVs0, TVs),
+        struct_store(Target, TVs, StateIn, StateOut)
+    ;   throw(error(statement_failed(assign_by_name(Target, Source)), assign_by_name(Target, Source)))
+    ).
+
 % Catch-all
 exec_statement(Stmt, State, State, normal) :-
     format(user_error, "Warning: Unimplemented statement: ~w~n", [Stmt]).
+
+by_name_value(SFs, SVs, field(N, Type, Size), Old, New) :-
+    (   nth1(I, SFs, field(SN, _, _)), same_name(SN, N)
+    ->  nth1(I, SVs, V), coerce(Type, Size, V, New)
+    ;   New = Old
+    ).
 
 %------------------------------------------------------------
 % Expression Evaluation (extended)
