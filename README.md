@@ -201,11 +201,9 @@ python compare_cdb_prolog.py
 
 See [CLAUDE.md](CLAUDE.md) for build conventions (Clarion DLL exports, MSBuild invocation, 32-bit Python interop), trace-comparison pipelines, and assistant-specific guidance.
 
-The parent directory's [d:/MUSIQ/CLAUDE.md](../CLAUDE.md) covers the surrounding MOSAIQ/Equator/Monaco context that motivates this work.
-
 ## License
 
-Copyright (c) 2015, dg1an3. Licensed under the BSD 2-Clause License — see [LICENSE](LICENSE).
+Copyright (c) 2015, 2024-2026 dg1an3. For license details see [LICENSE](LICENSE).
 
 ## Contributing
 
