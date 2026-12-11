@@ -419,6 +419,10 @@ group_by_prefix(Prefix, Vars, GroupName, G) :-
         member(var(group_prefix(P), GroupName), Vars), atom(P), upcase_atom(P, U)
     ;   GroupName = Prefix
     ;   ci_var(Prefix, Vars, var(GroupName, group_val(_, _, _)))
+    ;   % A group without PRE whose label has a prefix part (P:Ids) is also Ids:Field
+        upcase_atom(Prefix, U), atom_concat(':', U, Tail),
+        member(var(GroupName, group_val(_, _, _)), Vars), atom(GroupName),
+        upcase_atom(GroupName, GU), atom_concat(_, Tail, GU)
     ),
     memberchk(var(GroupName, G), Vars), G = group_val(_, _, _), !.
 

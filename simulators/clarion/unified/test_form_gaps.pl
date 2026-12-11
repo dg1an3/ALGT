@@ -152,6 +152,16 @@ gap('an array field OVER a sibling STRING in a FILE record',
 gap('a LIKE(PRE:Field),DIM(n) field in a QUEUE',
     "F FILE,DRIVER('MEMORY'),PRE(FF)\nRec RECORD\nDose REAL\n  END\n  END\n", "", "Q QUEUE,PRE(QQ)\nPer LIKE(FF:Dose),DIM(3)\n  END\n",
     "  QQ:Per[3] = 1.5\n  ADD(Q)\n  CLEAR(Q)\n  GET(Q, 1)\n  RETURN(QQ:Per[3] * 2 + QQ:Per[1] + SIZE(QQ:Per))\n", "", 27).
+gap('CHR(n), VAL(c) and & in an EQUATE',
+    "LF EQUATE(CHR(10))\nA_CODE EQUATE(VAL('A'))\nSP EQUATE(' ')\nIND EQUATE(SP & SP & 'x')\n", "", "", "  RETURN(VAL(LF) * 100 + A_CODE + LEN(IND) * 10000)\n", "", 31065).
+gap('one-line GROUPs with ; and unlabelled fields, SIZE(PRE:Record)',
+    "F FILE,DRIVER('MEMORY'),PRE(REC)\nRecord RECORD\nA LONG\nB STRING(6)\n  END\n  END\n", "",
+    "O:REC GROUP;STRING(SIZE(REC:Record)).\nO:B GROUP;BYTE,DIM(SIZE(REC:RECORD)).\nG GROUP\nN LONG\n  STRING(3)\n  END\n",
+    "  R# = SIZE(O:REC) * 1000 + SIZE(O:B) * 100 + SIZE(G)\n  REC:A = 1\n  REC:B = 'xy'\n  O:REC = REC:Record\n  REC:B = 'z'\n  REC:Record = O:REC\n  RETURN(R# + CHOOSE(REC:B = 'xy', 10000000, 0))\n", "", 10011007).
+gap('a GROUP parameter P:Ids without PRE is reached as Ids:Field',
+    "IdsT GROUP,TYPE\nA LONG\nB LONG\n  END\n", "  S(IdsT P:Ids),LONG\n", "G GROUP(IdsT).\n",
+    "  G.A = 4\n  G.B = 5\n  RETURN(S(G))\n",
+    "S PROCEDURE(IdsT P:Ids)\n  CODE\n  Ids:B = Ids:B + 1\n  RETURN(Ids:A * 10 + Ids:B)\n", 46).
 gap('XOR',
     "", "", "", "  RETURN((1 XOR 0) * 1000 + (1 xor 1) * 100 + (0 XOR 0) * 10 + (2 = 2 XOR 3 = 4))\n", "", 1001).
 gap('INRANGE(value, low, high)',

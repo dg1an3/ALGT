@@ -286,6 +286,9 @@ Tests: `test_form_gaps.pl`; the examples `structures.clw`, `literals_and_builtin
 - **Numbers:** binary `0101b` and octal `17o` / `17q` literals.
 - **Labels:** an EQUATE label may end in `$` or in colons (`RPT:SUM$`, `NEXT_BIT:::`), in declarations and in expressions. In an expression trailing colons count only when no name or number follows, so `S[I : J]` is a slice; `S[I:J]` without spaces reads the label `I:J`, as the compiler does.
 - **Prototypes and types:** `<*TypeName Name>` (an omittable by-reference QUEUE/GROUP of a named type) in MAP and PROCEDURE; type names with colons (`Item:Type`) in `QUEUE(T)`, `GROUP(T).`, and as the type of a label.
+- **Constant expressions** (EQUATE values, sizes): `CHR(n)` is a one-character string, `VAL('c')` its code, `A & B` joins strings (`INDENT EQUATE(SP & SP)`). `STRING(SIZE(x))` takes the size of `x` (a variable, a field, or `PRE:Record`: the sum of the record's fields, overlays excluded); a size it cannot tell gives a warning and a plain STRING, as before.
+- **Declarations on one line:** `;` separates declarations as it separates statements (`Save GROUP;STRING(SIZE(PRE:Record)).`), and a field may have no label (`STRING(10)`, `BYTE,DIM(n)`), named `$unnamedN`. Assigning a record to a GROUP of another layout stores the record's values in the group (save and restore work; SIZE of the group afterwards does not, and no byte-level reinterpretation is done).
+- **Names:** a GROUP without PRE whose label has a prefix part, such as the parameter `P:Ids`, is also reached as `Ids:Field`, as the compiler allows.
 - **Built-ins:** `YEAR`, `MONTH`, `DAY`. `SETTODAY(date)` / `SETCLOCK(time)` set what `TODAY()` / `CLOCK()` return (defaults 80000 and 0); a procedure's change stays after it returns (`'$system'(_)` variables are kept by `leave_frame`).
 
 ### 6. ADDRESS/MemCopy simulation
@@ -329,7 +332,7 @@ call_procedure(Session, ProcName, Args, Result, Session2).
 exec_program(Source, Events, Result).
 ```
 
-## Test Coverage (624 checks as of 2026-12-11; `test_fidelity_any_directory` fails on Windows, also on main: process_create rejects the quoted goal)
+## Test Coverage (627 checks as of 2026-12-11; `test_fidelity_any_directory` fails on Windows, also on main: process_create rejects the quoted goal)
 
 - **Parser + Bridge** (11): MEMBER parse, MathLib, SensorLib, DiagnosisStore, FormDemo, OdbcStore, control_flow.clw PROGRAM
 - **Arithmetic** (4): MathAdd, Multiply with various inputs

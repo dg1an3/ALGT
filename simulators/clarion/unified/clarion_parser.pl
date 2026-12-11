@@ -113,9 +113,22 @@ decl_bytes(field(N, T), N, B) :- type_size_bytes(T, B).
 decl_bytes(field(N, T, _), N, B) :- type_size_bytes(T, B).
 decl_bytes(array(N, T, Sz), N, B) :- integer(Sz), type_size_bytes(T, E), B is E * Sz.
 decl_bytes(dim_field(N, T, Sz, _), N, B) :- integer(Sz), type_size_bytes(T, E), B is E * Sz.
+% SIZE(PRE:Record) of a FILE: the sum of its fields (overlays take no bytes)
+decl_bytes(file(_, P, _, Fs), QN, B) :- atom(P), is_list(Fs), fields_bytes(Fs, B), atom_concat(P, ':Record', QN).
 % A field of a FILE or GROUP with a prefix, as PRE:Field
 decl_bytes(file(_, P, _, Fs), QN, B) :- prefixed_field_bytes(P, Fs, QN, B).
 decl_bytes(group(_, P, Fs), QN, B) :- atom(P), P \== none, prefixed_field_bytes(P, Fs, QN, B).
+
+fields_bytes(Fs, B) :- foldl(field_bytes, Fs, 0, B).
+field_bytes(F, B0, B) :-
+    (   F = named(G, _) -> field_bytes(G, B0, B)
+    ;   F = field(_, T) -> type_size_bytes(T, E), B is B0 + E
+    ;   F = field_init(_, T, _) -> type_size_bytes(T, E), B is B0 + E
+    ;   F = dim_field(_, T, D, none) -> integer(D), type_size_bytes(T, E), B is B0 + E * D
+    ;   F = dim_field(_, _, _, _) -> B = B0
+    ;   F = overlay_group(_, _, _, _) -> B = B0
+    ;   F = group(_, _, Sub) -> is_list(Sub), fields_bytes(Sub, S), B is B0 + S
+    ).
 
 prefixed_field_bytes(P, Fs, QN, B) :-
     is_list(Fs), member(F, Fs),
@@ -405,6 +418,12 @@ resolve_equates([G|Gs0], Env0, Env, [G|Gs]) :-
     resolve_equates(Gs0, Env0, Env, Gs).
 
 resolve_term(T, _, T) :- \+ compound(T), !.
+resolve_term(string(const(E)), Env, T) :- E = call(F, [_]), upcase_atom(F, 'SIZE'), !,
+    (   catch(const_value(E, Env, V), error(unknown_constant(_), _), fail)
+    ->  T = string(V)
+    ;   format(user_error, "Warning: ~q has no known size; STRING(~q) is taken as a plain STRING~n", [E, E]),
+        T = string
+    ).
 resolve_term(const(E), Env, V) :- !, const_value(E, Env, V).
 resolve_term(T0, Env, T) :-
     T0 =.. [F|As0],
@@ -421,6 +440,14 @@ const_value(var(Name), _, V) :- upcase_atom(Name, U), memberchk(U-V0, ['TRUE'-1,
 const_value(call(F, [var(Name)]), _, V) :-
     upcase_atom(F, 'SIZE'), nb_current(clarion_decl_sizes, Sizes), upcase_atom(Name, U),
     member(N-B, Sizes), upcase_atom(N, U), !, V = B.
+% A & B joins string constants (or numbers, as text)
+const_value(concat(A, B), Env, V) :- !,
+    const_value(A, Env, VA), const_value(B, Env, VB), atomic_list_concat([VA, VB], V).
+% CHR(n) is a one-character string equate; VAL('c') its code
+const_value(call(F, [A]), Env, V) :-
+    upcase_atom(F, 'CHR'), const_value(A, Env, N), integer(N), !, char_code(V, N).
+const_value(call(F, [A]), Env, V) :-
+    upcase_atom(F, 'VAL'), const_value(A, Env, C), atom(C), atom_length(C, 1), !, char_code(C, V).
 const_value(var(Name), _, _) :- !,
     throw(error(unknown_constant(Name), context(parse_clarion/2, 'No EQUATE of this name comes before its use'))).
 const_value(E, Env, V) :-
@@ -1048,7 +1075,11 @@ group_attrs(none) --> [].
 
 %% --- Field list (shared by RECORD, GROUP, QUEUE) ---
 
-field_list(Fields) --> star(field_decl, Fields).
+% ; separates declarations on one line, as it separates statements (G GROUP;STRING(4).)
+field_list(Fields) --> semis, star(field_decl_semi, Fields).
+field_decl_semi(F) --> field_decl(F), ws_nonnl, semis.
+semis --> ";", !, ws, semis.
+semis --> [].
 
 % Inline GROUP inside RECORD: Name GROUP[,OVER(x)][,PRE(x)] ... END
 % With both DIM(n) and OVER(x) it is an overlay: n elements laid over the bytes of x
@@ -1090,6 +1121,14 @@ field_decl(F) --> field_name(Name), ws, type(Type), comma_attrs(field_attr, As),
 field_decl(field(Name, alias_ref(T))) -->
     field_name(Name), ws_nonnl, callable_name(T), { \+ is_keyword(T), \+ is_builtin_type(T) },
     comma_attrs(field_attr, _).
+
+% A field without a label (STRING(10), BYTE,DIM(4)): storage only, reached through the
+% structure or an overlay. Named $unnamedN.
+field_decl(F) -->
+    type(Type), comma_attrs(field_attr, As), \+ ( ws_nonnl, [C], { ident_start(C) } ), !,
+    { flag(clarion_unnamed_field, K, K + 1), atom_concat('$unnamed', K, Name),
+      ( memberchk(dim(D), As) -> ( memberchk(over(O), As) -> true ; O = none ), F = dim_field(Name, Type, D, O)
+      ; F = field(Name, Type) ) }.
 
 % named(Field, Column): a field with NAME('Column'). In a FILE the names become the
 % file's columns([Field-Column]) attribute, the column a SQL driver reads and writes;
@@ -1429,9 +1468,8 @@ type(cstring(Size)) --> kw("CSTRING"), ws, "(", ws, const_num(Size), ws, ")".
 type(cstring) --> kw("CSTRING").
 type(pstring(Size)) --> kw("PSTRING"), ws, "(", ws, const_num(Size), ws, ")".
 type(pstring) --> kw("PSTRING").
-% STRING(SIZE(Record)): sized from another declaration (a save/restore buffer). The size
-% is not computed; it is taken as a plain STRING.
-type(string) --> kw("STRING"), ws, "(", ws, kw("SIZE"), ws, "(", ws, callable_name(_), ws, ")", ws, ")", !.
+% STRING(SIZE(Record)) (a save/restore buffer) is sized by resolve_constants/2; see
+% resolve_term/3 for a size it cannot tell.
 type(string(Size)) --> kw("STRING"), ws, "(", ws, const_num(Size), ws, ")".
 type(string) --> kw("STRING").
 type(string) --> kw("BSTRING").   % OLE BSTR: a variable-length string
