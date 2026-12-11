@@ -14,6 +14,9 @@
 :- set_prolog_flag(double_quotes, codes).
 :- use_module(library(option), [option/3]).
 :- use_module(library(occurs), [sub_term/2]).
+:- use_module(library(apply), [foldl/4]).
+:- use_module(library(yall)).
+
 :- use_module(library(dcg/basics), [string_without//2]).
 :- use_module(clarion_preproc, [preprocess_codes/4]).
 :- discontiguous top_decl_item//1.
@@ -99,6 +102,18 @@ parse_clarion(Source, AST, Options) :-
     resolve_constants(AST0, AST1),
     resolve_types(AST1, AST).
 
+decl_bytes(global(N, T, _), N, B) :- type_size_bytes(T, B).
+decl_bytes(local(N, T, _), N, B) :- type_size_bytes(T, B).
+decl_bytes(field(N, T), N, B) :- type_size_bytes(T, B).
+decl_bytes(field(N, T, _), N, B) :- type_size_bytes(T, B).
+decl_bytes(array(N, T, Sz), N, B) :- integer(Sz), type_size_bytes(T, E), B is E * Sz.
+
+type_size_bytes(T, B) :- atom(T), memberchk(T-B, [byte-1, short-2, ushort-2, long-4, ulong-4, signed-4, unsigned-4,
+                                                   real-8, sreal-4, date-4, time-4]), !.
+type_size_bytes(T, B) :- compound(T), T =.. [F, N|_], integer(N),
+    ( memberchk(F, [string, cstring, pstring]) -> B = N
+    ; memberchk(F, [decimal, pdecimal]) -> B is N // 2 + 1 ).
+
 %% ==========================================================================
 %% GROUP/QUEUE types
 %% ==========================================================================
@@ -112,7 +127,35 @@ resolve_types(AST0, AST) :-
                       exclude(==(type_decl), Fs0, Fs) ), Types),
     findall(Ref-Fs, ( sub_term(T, AST0), likeable(T, Ref, Fs) ), Likes),
     b_setval(clarion_like_targets, Likes),
-    rewrite_types(AST0, Types, AST).
+    rewrite_types(AST0, Types, AST1),
+    findall(N-Ds, ( sub_term(T, AST1), array_dims(T, N, Ds) ), Dims),
+    rewrite_dims(AST1, Dims, AST).
+
+% Arrays and their dimensions. DIM(a,b) is stored flat, a*b elements, row-major:
+% A[i,j] is element (i-1)*b + j. MAXIMUM(A, n) is a constant, the n-th dimension.
+array_dims(array(N, _, dims(Ds)), N, Ds) :- !.
+array_dims(array(N, _, Sz), N, [Sz]) :- integer(Sz).
+
+rewrite_dims(T, _, T) :- \+ compound(T), !.
+rewrite_dims(array(N, Ty, dims(Ds)), _, array(N, Ty, Sz)) :- !, foldl([D, P0, P]>>(P is P0 * D), Ds, 1, Sz).
+rewrite_dims(array_ref(N, multi(Is0)), Dims, array_ref(N, Index)) :- !,
+    rewrite_dims_list(Is0, Dims, Is),
+    ( dims_of(N, Dims, Ds), length(Ds, L), length(Is, L) -> true
+    ; throw(error(index_count(N), context(parse_clarion/2, 'Indexes do not match the DIM of the array'))) ),
+    Ds = [_|Strides0], linear_index(Is, Strides0, Index).
+rewrite_dims(call(F, [var(N), lit(K)]), Dims, lit(D)) :-
+    upcase_atom(F, 'MAXIMUM'), integer(K), dims_of(N, Dims, Ds), nth1(K, Ds, D), !.
+rewrite_dims(T0, Dims, T) :- T0 =.. [F|As0], rewrite_dims_list(As0, Dims, As), T =.. [F|As].
+
+rewrite_dims_list([], _, []).
+rewrite_dims_list([A0|As0], Dims, [A|As]) :- rewrite_dims(A0, Dims, A), rewrite_dims_list(As0, Dims, As).
+
+dims_of(N, Dims, Ds) :- upcase_atom(N, U), member(N1-Ds, Dims), upcase_atom(N1, U), !.
+
+% ((i1-1)*d2 + (i2-1))*d3 + ... + in
+linear_index([I], [], I) :- !.
+linear_index([I1, I2|Is], [D2|Ds], Index) :-
+    linear_index([add(mul(sub(I1, lit(1)), lit(D2)), I2)|Is], Ds, Index).
 
 % Structures a field LIKE(Ref) can copy: PRE:Record / Label:Record of a FILE, and a GROUP
 likeable(file(N, P, _, Fs), Ref, Fs) :- is_list(Fs), ( atom_concat(P, ':Record', Ref) ; atom_concat(N, ':Record', Ref) ).
@@ -165,6 +208,8 @@ typed_label(group, N, C, _, _, local, like(N, C, [])).
 % order, then every const(Expr) is replaced by its value.
 
 resolve_constants(program(Files, Groups, Globals0, Map, Procs), AST) :-
+    findall(N-B, ( sub_term(T, program(Files, Groups, Globals0, Map, Procs)), decl_bytes(T, N, B) ), Sizes),
+    b_setval(clarion_decl_sizes, Sizes),
     resolve_equates(Globals0, [], Env, Globals),
     resolve_term(program(Files, Groups, Globals, Map, Procs), Env, AST).
 
@@ -188,6 +233,10 @@ resolve_terms([A0|As0], Env, [A|As]) :- resolve_term(A0, Env, A), resolve_terms(
 const_value(lit(V), _, V) :- !.
 const_value(var(Name), Env, V) :- memberchk(Name-V0, Env), !, V = V0.
 const_value(var(Name), _, V) :- upcase_atom(Name, U), memberchk(U-V0, ['TRUE'-1, 'FALSE'-0]), !, V = V0.
+% SIZE(x) of a declared variable or field of fixed size
+const_value(call(F, [var(Name)]), _, V) :-
+    upcase_atom(F, 'SIZE'), nb_current(clarion_decl_sizes, Sizes), upcase_atom(Name, U),
+    member(N-B, Sizes), upcase_atom(N, U), !, V = B.
 const_value(var(Name), _, _) :- !,
     throw(error(unknown_constant(Name), context(parse_clarion/2, 'No EQUATE of this name comes before its use'))).
 const_value(E, Env, V) :-
@@ -208,6 +257,9 @@ const_op(modulo, A, B, V) :- B =\= 0, V is truncate(A) mod truncate(B).
 % A number, or a constant expression
 const_num(N) --> number(N), const_end_ahead, !.
 const_num(const(E)) --> add_expr(E).
+
+index_rest([I|Is]) --> expr(I), ws, ( ",", ws, index_rest(Is) ; { Is = [] } ).
+arg_end_ahead(S, S) :- S = [C|_], ( C == 0') ; C == 0', ).
 
 const_end_ahead(S, S) :- skip_blanks(S, R), R = [C|_], ( C == 0', ; C == 0') ).
 
@@ -343,7 +395,12 @@ top_decl_item(window(Name, Title)) -->
 % Array declaration: Name TYPE,DIM(n)
 top_decl_item(array(Name, Type, Size)) -->
     ident(Name), ws, type(Type), ws,
-    ",", ws, kw("DIM"), ws, "(", ws, const_num(Size), ws, ")".
+    ",", ws, kw("DIM"), ws, "(", ws, dim_sizes(Size), ws, ")".
+
+% DIM(n) or DIM(n1, n2, ...): one size, or dims(Sizes) (made a flat array by resolve_types/2)
+dim_sizes(Size) --> const_num(S1), ws, dim_more(Ss), { Ss == [] -> Size = S1 ; Size = dims([S1|Ss]) }.
+dim_more([S|Ss]) --> ",", !, ws, const_num(S), ws, dim_more(Ss).
+dim_more([]) --> [].
 
 % INCLUDE('file'[,'section'])[,ONCE] that was not expanded (no include_dirs, or the file was
 % not found): skipped, so the declarations that follow still parse.
@@ -1048,7 +1105,7 @@ dec_kw(pdecimal) --> kw("PDECIMAL").
 % Local array: Name TYPE,DIM(Size)
 local_var(array(Name, Type, Size)) -->
     ident(Name), ws, type(Type), ws,
-    ",", ws, kw("DIM"), ws, "(", ws, const_num(Size), ws, ")", !, comma_attrs(local_attr, _).
+    ",", ws, kw("DIM"), ws, "(", ws, dim_sizes(Size), ws, ")", !, comma_attrs(local_attr, _).
 
 local_var(local(Name, Type, Init)) -->
     ident(Name), ws, type(Type), ws,
@@ -1227,8 +1284,9 @@ statement(accept(Body)) -->
     statements(Body), ws,
     end_or_dot.
 
+% DISPLAY, DISPLAY(), DISPLAY(?c), DISPLAY(?first, ?last): the controls are ignored
 statement(display) -->
-    kw("DISPLAY"), ( ws, "(", ws, ")" ; [] ).
+    kw("DISPLAY"), ( ws, "(", ws, ( ")" ; expr_list(_), ws, ")" ) ; [] ).
 
 statement(break) -->
     kw("BREAK").
@@ -1305,6 +1363,8 @@ prop_target(Name) --> word(Name).
 statement(assign(array_field(Name, Index, Field), Expr)) -->
     ident(Name), ws, "[", ws, expr(Index), ws, "]", ".", word(Field), ws, "=", ws, expr(Expr).
 
+statement(assign(array_ref(Name, multi([I|Is])), Expr)) -->
+    ident(Name), ws, "[", ws, expr(I), ws, ",", ws, index_rest(Is), ws, "]", ws, "=", ws, expr(Expr).
 statement(assign(array_ref(Name, Index), Expr)) -->
     ident(Name), ws, "[", ws, expr(Index), ws, "]", ws, "=", ws, expr(Expr).
 
@@ -1471,6 +1531,8 @@ primary(lit(P))    --> "@", [C], { code_type(C, alpha) }, picture_rest(Cs), !,
 primary(prop_access(equate(Name), Prop)) -->
     "?", callable_name(Name), ws, "{", ws, prop_ref(Prop), ws, "}", !.
 primary(equate(Name)) --> "?", callable_name(Name), !.
+% A bare ? is the control that has focus (SELECT(?), DISPLAY(?))
+primary(equate('?')) --> "?", ws, arg_end_ahead, !.
 % Unary minus and plus
 primary(sub(lit(0), E)) --> "-", ws, primary(E), !.
 primary(E) --> "+", ws, primary(E), !.
@@ -1515,6 +1577,8 @@ primary(array_field(Name, Index, Field)) -->
     ident(Name), ws, "[", ws, expr(Index), ws, "]", ".", word(Field), !.
 primary(slice(Name, From, To)) -->
     ident(Name), ws, "[", ws, expr(From), ws, ":", ws, expr(To), ws, "]", !.
+primary(array_ref(Name, multi([I|Is]))) -->
+    ident(Name), ws, "[", ws, expr(I), ws, ",", ws, index_rest(Is), ws, "]", !.
 primary(array_ref(Name, Index)) -->
     ident(Name), ws, "[", ws, expr(Index), ws, "]", !.
 primary(var(Name)) --> ident(Name), !.

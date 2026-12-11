@@ -678,6 +678,36 @@ builtin_call('ADD', [var(FileName)], StateIn, StateOut, none) :-
        ( Code =:= 0 -> format("  [ADD to ~w]~n", [FileName]) ; true )
     ).
 
+% ADD(queue, key, ...) - insert the buffer in key order: after the last entry whose
+% keys are not greater (keys as in SORT, -key descending). POINTER is the new entry.
+builtin_call('ADD', [var(QueueName), Key1|MoreKeys], StateIn, StateOut, none) :-
+    is_queue(QueueName, StateIn),
+    get_file_state(QueueName, StateIn, file_state(N, P, K, Fields, Records, Buffer, _, O)), !,
+    maplist(sort_key_spec(Fields), [Key1|MoreKeys], Specs),
+    ( memberchk(none, Specs)
+    -> throw(error(unknown_key([Key1|MoreKeys]), context('ADD', 'Key is not a field of the queue')))
+    ; true ),
+    insert_position(Records, Buffer, Specs, 0, Pos),
+    length(Before, Pos), append(Before, After, Records),
+    append(Before, [Buffer|After], Records1),
+    set_file_state(QueueName, file_state(N, P, K, Fields, Records1, Buffer, Pos, O), StateIn, State1),
+    set_error(0, State1, StateOut).
+
+insert_position([], _, _, Pos, Pos).
+insert_position([R|Rs], Buffer, Specs, Pos0, Pos) :-
+    (   specs_order(Specs, R, Buffer, (>))
+    ->  Pos = Pos0
+    ;   Pos1 is Pos0 + 1, insert_position(Rs, Buffer, Specs, Pos1, Pos)
+    ).
+
+% Order of record A against B under the key specs
+specs_order([], _, _, (=)).
+specs_order([Spec|Specs], A, B, Order) :-
+    ( Spec = asc(I) -> nth0(I, A, VA), nth0(I, B, VB)
+    ; Spec = desc(I), nth0(I, B, VA), nth0(I, A, VB) ),
+    compare_values(O, VA, VB),
+    ( O == (=) -> specs_order(Specs, A, B, Order) ; Order = O ).
+
 % GET(file, key) - Get record by key (dispatches to storage backend)
 % GET(queue, field) - Get queue entry matching a field
 % GET(file/queue, pointer) - Get record by 1-based position
@@ -919,6 +949,18 @@ builtin_call('BEEP', [], StateIn, StateIn, none).
 
 % DISPLAY - Refresh window display (no-op for non-GUI)
 builtin_call('DISPLAY', [], StateIn, StateIn, none).
+% DISPLAY(control) and DISPLAY(first, last) - redraw controls (no-op headless)
+builtin_call('DISPLAY', [_], StateIn, StateIn, none).
+builtin_call('DISPLAY', [_, _], StateIn, StateIn, none).
+
+% MAXIMUM(array, n) - elements in dimension n. The parser replaces it by a constant
+% when the DIM is known; here only a one-dimension array's size is available.
+builtin_call('MAXIMUM', [var(Name), DimExpr], StateIn, StateIn, Max) :-
+    eval_expr(DimExpr, StateIn, Dim),
+    (   Dim =:= 1, get_var(Name, StateIn, array(Size, _, _))
+    ->  Max = Size
+    ;   throw(error(unknown_maximum(Name, Dim), context('MAXIMUM', 'Dimension of this array is not known')))
+    ).
 
 % ENABLE/DISABLE - Control visibility (no-op in headless simulation)
 builtin_call('ENABLE', [_], StateIn, StateIn, none).
