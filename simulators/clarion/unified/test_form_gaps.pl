@@ -75,6 +75,26 @@ gap('SELECT(?) and DISPLAY(first, last) run',
 gap('SELECT(?Ctl:With:Colons, n) sets CHOICE',
     G, "", "", "  SELECT(?L:Item:Edit, 3)\n  RETURN(CHOICE(?L:Item:Edit))\n", "", 3) :- gap_window(G).
 
+gap('BSTRING local is a variable-length string',
+    "", "", "N bstring\n", "  N = 'Proc'\n  N = CLIP(N) & 'Name'\n  RETURN(LEN(N))\n", "", 8).
+
+gap('STRPOS: Wild + NoCase, Regular + NoCase, Simple, no match',
+    "", "", "S STRING(30)\n",
+    "  S = 'bid daily x2/day'\n  RETURN(STRPOS(S, 'DAILY', Match:Wild + Match:NoCase) * 10000 + STRPOS(S, '[1-9]/Day', Match:Regular + Match:NoCase) * 100 + STRPOS(S, 'd*', Match:Simple) + STRPOS(S, 'zz'))\n",
+    "", 51200).
+gap('INRANGE(value, low, high)',
+    "", "", "", "  RETURN(INRANGE(3, 1, 5) * 100 + INRANGE(7, 1, 5) * 10 + INRANGE(5, 5, 5))\n", "", 101).
+gap('CHARLEN is LEN in characters',
+    "", "", "", "  RETURN(CHARLEN(CLIP('Daily  ')))\n", "", 5).
+gap('INSTRING(sub, string, step, start)',
+    "", "", "", "  RETURN(INSTRING('@', 'a@b@c', 1, 1) * 10 + INSTRING('@', 'a@b@c', 1, 3))\n", "", 24).
+
+% --- A typed group laid OVER a *GROUP parameter is the caller's group ---
+gap('LIKE(Type),PRE(P),OVER(*GROUP param) reads and writes the caller''s group',
+    "T GROUP,TYPE\nX LONG\nY LONG\n END\nG LIKE(T),PRE(G)\n", "  Bump(*GROUP pg)\n  Inner(*GROUP q)\n", "",
+    "  G:X = 4\n  Bump(G)\n  RETURN(G:Y)\n",
+    "Bump PROCEDURE(*GROUP pg)\nL:G LIKE(T),PRE(L),OVER(pg)\n  CODE\n  L:Y = L:X + 1\n  Inner(L:G)\nInner PROCEDURE(*GROUP q)\nM:G LIKE(T),PRE(M),OVER(q)\n  CODE\n  M:Y = M:Y * 10\n", 50).
+
 % --- A queue buffer and a group of the same type assign to each other ---
 gap('group = queue buffer and back',
     "T GROUP,TYPE\nX LONG\nY LONG\n END\nQ QUEUE(T),PRE(Q)\n END\nG GROUP(T),PRE(G)\n END\n", "", "",

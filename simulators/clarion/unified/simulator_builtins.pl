@@ -16,6 +16,7 @@
 :- use_module(simulator_eval).
 :- use_module(storage_backend).
 :- use_module(clarion_types).
+:- use_module(library(pcre), [re_matchsub/4]).
 
 :- discontiguous builtin_call/5.
 
@@ -67,6 +68,16 @@ drop_spaces(List, List).
 builtin_call('LEN', [Expr], StateIn, StateIn, Len) :-
     eval_expr(Expr, StateIn, Str),
     ( atom(Str) -> atom_length(Str, Len) ; string_length(Str, Len) ).
+
+% INRANGE(value, low, high) - true when low <= value <= high
+builtin_call('INRANGE', [VE, LE, HE], StateIn, StateIn, Result) :-
+    eval_expr(VE, StateIn, V0), eval_expr(LE, StateIn, L0), eval_expr(HE, StateIn, H0),
+    maplist(to_number, [V0, L0, H0], [V, L, H]),
+    ( V >= L, V =< H -> Result = 1 ; Result = 0 ).
+
+% CHARLEN(string) - length in characters (one byte is one character here)
+builtin_call('CHARLEN', [Expr], StateIn, StateOut, Len) :-
+    builtin_call('LEN', [Expr], StateIn, StateOut, Len).
 
 % CHR(code) - character from code
 builtin_call('CHR', [Expr], StateIn, StateIn, Char) :-
@@ -168,6 +179,21 @@ builtin_call('CHOOSE', [Expr, V1|Vs], StateIn, StateIn, Result) :-
     eval_expr(Chosen, StateIn, Result).
 
 % INSTRING(needle, haystack [, start]) - find substring, return position (1-based) or 0
+% INSTRING(sub, string, step, start): compare at start, start+step, ... (a negative
+% step moves right to left). The 2- and 3-argument forms below search every
+% position from 1, or from the third argument, which is not the documented default
+% (step = LEN(sub), and the third argument is the step); kept as tested.
+builtin_call('INSTRING', [NE, HE, StepE, StartE], StateIn, StateIn, Result) :- !,
+    eval_expr(NE, StateIn, N0), eval_expr(HE, StateIn, H0),
+    eval_expr(StepE, StateIn, Step0), eval_expr(StartE, StateIn, Start0),
+    to_string(N0, NS), to_string(H0, HS),
+    Step is truncate(Step0), Start is truncate(Start0),
+    string_length(NS, NL), string_length(HS, HL), Last is HL - NL + 1,
+    (   Step =\= 0, NL > 0,
+        instring_from(Start, Step, Last, NS, NL, HS, P)
+    ->  Result = P
+    ;   Result = 0
+    ).
 builtin_call('INSTRING', Args, StateIn, StateIn, Result) :-
     ( Args = [NeedleExpr, HaystackExpr]
     -> eval_expr(NeedleExpr, StateIn, Needle),
@@ -188,6 +214,43 @@ builtin_call('INSTRING', Args, StateIn, StateIn, Result) :-
     -> Result is Pos + Start
     ;  Result = 0
     ).
+
+instring_from(P, Step, Last, NS, NL, HS, Found) :-
+    P >= 1, P =< Last,
+    (   P0 is P - 1, sub_string(HS, P0, NL, _, NS)
+    ->  Found = P
+    ;   P1 is P + Step, instring_from(P1, Step, Last, NS, NL, HS, Found)
+    ).
+
+% STRPOS(string, pattern [, mode]) - position of the first match, or 0. Mode is
+% MATCH:Simple (0), MATCH:Wild (1: * and ?), MATCH:Regular (2, the default) or
+% MATCH:Soundex (3, not supported), plus MATCH:NoCase (10h). In a regular
+% expression Clarion groups with { }; they are read as ( ).
+builtin_call('STRPOS', [SE, PE|ModeE], StateIn, StateIn, Result) :-
+    eval_expr(SE, StateIn, S0), eval_expr(PE, StateIn, P0),
+    ( ModeE = [ME] -> eval_expr(ME, StateIn, M0), Mode is truncate(M0) ; Mode = 2 ),
+    to_string(S0, S), to_string(P0, P),
+    Base is Mode /\ 0xF,
+    ( Mode /\ 0x10 =\= 0 -> Opts = [caseless(true)] ; Opts = [] ),
+    strpos_regex(Base, P, Re),
+    (   P == "" -> Result = 0
+    ;   re_matchsub(Re, S, Sub, [capture_type(range)|Opts])
+    ->  get_dict(0, Sub, Start-_), Result is Start + 1
+    ;   Result = 0
+    ).
+
+strpos_regex(0, P, Re) :- !, string_codes(P, Cs), foldl(re_literal, Cs, [], RCs), reverse(RCs, Out), string_codes(Re, Out).
+strpos_regex(1, P, Re) :- !, string_codes(P, Cs), foldl(re_wild, Cs, [], RCs), reverse(RCs, Out), string_codes(Re, Out).
+strpos_regex(2, P, Re) :- !, string_codes(P, Cs), maplist(re_brace, Cs, Out), string_codes(Re, Out).
+strpos_regex(B, _, _) :- throw(error(unsupported_match_mode(B), context('STRPOS', 'MATCH:Soundex is not supported'))).
+
+re_literal(C, Acc, Out) :- ( memberchk(C, `\\^$.|?*+()[]{}`) -> Out = [C, 0'\\|Acc] ; Out = [C|Acc] ).
+re_wild(0'*, Acc, [0'*, 0'.|Acc]) :- !.
+re_wild(0'?, Acc, [0'.|Acc]) :- !.
+re_wild(C, Acc, Out) :- re_literal(C, Acc, Out).
+re_brace(0'{, 0'() :- !.
+re_brace(0'}, 0')) :- !.
+re_brace(C, C).
 
 % SUB(string, position, length) - extract substring (1-based position)
 builtin_call('SUB', [StrExpr, PosExpr, LenExpr], StateIn, StateIn, Result) :-

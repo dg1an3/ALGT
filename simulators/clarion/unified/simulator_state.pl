@@ -258,6 +258,12 @@ implicit_long_name(Name) :- atom(Name), sub_atom(Name, _, 1, 0, '#').
 implicit_equate('TRUE', 1).
 implicit_equate('FALSE', 0).
 implicit_equate('NULL', null).      % the null reference, as stored by Ref &= NULL
+% MATCH modes (STRPOS, MATCH), values from the Clarion EQUATES.CLW
+implicit_equate('MATCH:SIMPLE', 0).
+implicit_equate('MATCH:WILD', 1).
+implicit_equate('MATCH:REGULAR', 2).
+implicit_equate('MATCH:SOUNDEX', 3).
+implicit_equate('MATCH:NOCASE', 16).
 
 %% declare_type(+Name, +TypeTerm, +StateIn, -StateOut)
 %  Values later assigned to Name are converted to this type.

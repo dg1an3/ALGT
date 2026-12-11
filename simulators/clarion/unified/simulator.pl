@@ -1308,6 +1308,14 @@ init_locals([], State, State).
 init_locals([local_var(Name, like(Ref, Pre), _)|Rest], StateIn, StateOut) :- !,
     init_like(Name, Ref, Pre, StateIn, State1),
     init_locals(Rest, State1, StateOut).
+% Name LIKE(T),PRE(P),OVER(V): no storage of its own. Name and P:Field are V's
+% group (V is usually a *GROUP parameter: then the caller's group).
+init_locals([local_var(Name, like_over(_, Pre, Over), _)|Rest], StateIn, StateOut) :- !,
+    get_vars(StateIn, Vars),
+    ( alias_of(Over, Vars, Target) -> true ; Target = Over ),
+    bind_raw(Name, alias(Target), StateIn, State1),
+    ( Pre \== none -> bind_raw(group_prefix(Pre), Target, State1, State2) ; State2 = State1 ),
+    init_locals(Rest, State2, StateOut).
 init_locals([var(Name, Type, SizeSpec)|Rest], StateIn, StateOut) :-
     default_value(Type, SizeSpec, Default),
     set_var(Name, Default, StateIn, State1),

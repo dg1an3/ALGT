@@ -250,8 +250,10 @@ bridge_type_name(group, 'GROUP') :- !.
 bridge_type_name(queue, 'QUEUE') :- !.
 bridge_type_name(any, 'ANY') :- !.
 % LIKE(Ref)[,PRE(P)]: resolved when the variable is created (init_like/5)
-bridge_type_name(like(Ref, Attrs), like(Ref, Pre)) :- !,
-    ( memberchk(pre(P), Attrs), P \== none -> Pre = P ; Pre = none ).
+% With OVER(v) it shares v's storage: like_over(Ref, Pre, v) (init_locals in simulator.pl)
+bridge_type_name(like(Ref, Attrs), Type) :- !,
+    ( memberchk(pre(P), Attrs), P \== none -> Pre = P ; Pre = none ),
+    ( memberchk(over(V), Attrs) -> Type = like_over(Ref, Pre, V) ; Type = like(Ref, Pre) ).
 bridge_type_name(T, T).  % pass through unknown types
 
 %------------------------------------------------------------

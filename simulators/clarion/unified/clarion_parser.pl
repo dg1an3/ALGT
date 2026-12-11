@@ -1010,7 +1010,7 @@ like_decl(Ref, Attrs) -->
 
 like_attr(pre(P)) --> kw("PRE"), ws, "(", ws, ( ident(P) ; { P = none } ), ws, ")".
 like_attr(dim(N)) --> kw("DIM"), ws, "(", ws, number(N), ws, ")".
-like_attr(over(N)) --> kw("OVER"), ws, "(", ws, ident(N), ws, ")".
+like_attr(over(N)) --> kw("OVER"), ws, "(", ws, callable_name(N), ws, ")".
 like_attr(name(N)) --> kw("NAME"), ws, "(", ws, "'", qchars(Cs), "'", ws, ")", { atom_codes(N, Cs) }.
 like_attr(attr(A)) --> word(A).
 
@@ -1251,7 +1251,7 @@ local_attr(over(V)) --> kw("OVER"), ws, "(", ws, callable_name(V), ws, ")".
 is_builtin_type(Name) :-
     upcase_atom(Name, U),
     member(U, ['LONG','ULONG','SHORT','BYTE','REAL','SREAL','DATE','TIME',
-               'DECIMAL','PDECIMAL','CSTRING','PSTRING','STRING']).
+               'DECIMAL','PDECIMAL','CSTRING','PSTRING','STRING','BSTRING']).
 
 %% --- Procedure parameter list ---
 
@@ -1321,6 +1321,7 @@ type(pstring) --> kw("PSTRING").
 type(string) --> kw("STRING"), ws, "(", ws, kw("SIZE"), ws, "(", ws, callable_name(_), ws, ")", ws, ")", !.
 type(string(Size)) --> kw("STRING"), ws, "(", ws, const_num(Size), ws, ")".
 type(string) --> kw("STRING").
+type(string) --> kw("BSTRING").   % OLE BSTR: a variable-length string
 
 %% ==========================================================================
 %% Statements
