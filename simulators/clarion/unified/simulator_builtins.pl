@@ -179,40 +179,22 @@ builtin_call('CHOOSE', [Expr, V1|Vs], StateIn, StateIn, Result) :-
     eval_expr(Chosen, StateIn, Result).
 
 % INSTRING(needle, haystack [, start]) - find substring, return position (1-based) or 0
-% INSTRING(sub, string, step, start): compare at start, start+step, ... (a negative
-% step moves right to left). The 2- and 3-argument forms below search every
-% position from 1, or from the third argument, which is not the documented default
-% (step = LEN(sub), and the third argument is the step); kept as tested.
-builtin_call('INSTRING', [NE, HE, StepE, StartE], StateIn, StateIn, Result) :- !,
+% INSTRING(sub, string [, step [, start]]): compare sub at start, start+step, ...
+% (a negative step moves right to left) and return the first position that
+% matches, or 0. Step defaults to LEN(sub), start to 1, as in Clarion: so
+% INSTRING('world', 'hello world') is 0 (positions 1 and 6 are compared) and code
+% that wants every position passes a step of 1.
+builtin_call('INSTRING', [NE, HE|Rest], StateIn, StateIn, Result) :-
+    length(Rest, NR), NR =< 2,
     eval_expr(NE, StateIn, N0), eval_expr(HE, StateIn, H0),
-    eval_expr(StepE, StateIn, Step0), eval_expr(StartE, StateIn, Start0),
     to_string(N0, NS), to_string(H0, HS),
-    Step is truncate(Step0), Start is truncate(Start0),
     string_length(NS, NL), string_length(HS, HL), Last is HL - NL + 1,
+    ( Rest = [StepE|_] -> eval_expr(StepE, StateIn, Step0), Step is truncate(Step0) ; Step = NL ),
+    ( Rest = [_, StartE] -> eval_expr(StartE, StateIn, Start0), Start is truncate(Start0) ; Start = 1 ),
     (   Step =\= 0, NL > 0,
         instring_from(Start, Step, Last, NS, NL, HS, P)
     ->  Result = P
     ;   Result = 0
-    ).
-builtin_call('INSTRING', Args, StateIn, StateIn, Result) :-
-    ( Args = [NeedleExpr, HaystackExpr]
-    -> eval_expr(NeedleExpr, StateIn, Needle),
-       eval_expr(HaystackExpr, StateIn, Haystack),
-       Start = 1
-    ; Args = [NeedleExpr, HaystackExpr, StartExpr]
-    -> eval_expr(NeedleExpr, StateIn, Needle),
-       eval_expr(HaystackExpr, StateIn, Haystack),
-       eval_expr(StartExpr, StateIn, Start0),
-       Start is truncate(Start0)
-    ),
-    to_string(Needle, NS),
-    to_string(Haystack, HS),
-    Offset is Start - 1,
-    ( Offset >= 0, string_length(HS, HLen), Offset < HLen,
-      sub_string(HS, Offset, _, 0, SubHS),
-      sub_string(SubHS, Pos, _, _, NS)
-    -> Result is Pos + Start
-    ;  Result = 0
     ).
 
 instring_from(P, Step, Last, NS, NL, HS, Found) :-

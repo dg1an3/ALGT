@@ -1100,9 +1100,10 @@ test_lower :-
     check('LOWER(HELLO) = hello', R, 1).
 
 test_instring :-
-    Src = "  MEMBER()\n  MAP\n    TestIn(),LONG\n  END\nTestIn PROCEDURE()\n  CODE\n  RETURN(INSTRING('world', 'hello world'))\n",
+    Src = "  MEMBER()\n  MAP\n    TestIn(),LONG\n  END\nTestIn PROCEDURE()\n  CODE\n  RETURN(INSTRING('world', 'hello world', 1) * 10 + INSTRING('world', 'hello world'))\n",
     exec_procedure(Src, 'TestIn', [], R),
-    check('INSTRING(world, hello world) = 7', R, 7).
+    % step 1 finds it at 7; the default step is LEN('world') = 5, which compares only positions 1 and 6
+    check('INSTRING(world, hello world, 1) = 7, default step = 0', R, 70).
 
 test_instring_notfound :-
     Src = "  MEMBER()\n  MAP\n    TestIn(),LONG\n  END\nTestIn PROCEDURE()\n  CODE\n  RETURN(INSTRING('xyz', 'hello'))\n",
@@ -1110,9 +1111,10 @@ test_instring_notfound :-
     check('INSTRING(xyz, hello) = 0', R, 0).
 
 test_instring_start :-
-    Src = "  MEMBER()\n  MAP\n    TestIn(),LONG\n  END\nTestIn PROCEDURE()\n  CODE\n  RETURN(INSTRING('l', 'hello world', 5))\n",
+    Src = "  MEMBER()\n  MAP\n    TestIn(),LONG\n  END\nTestIn PROCEDURE()\n  CODE\n  RETURN(INSTRING('l', 'hello world', 1, 5) * 100 + INSTRING('l', 'hello world', 5) * 10 + INSTRING('l', 'hello world', -1, 11))\n",
     exec_procedure(Src, 'TestIn', [], R),
-    check('INSTRING(l, hello world, 5) = 10', R, 10).
+    % start 5 finds the l at 10; step 5 from 1 compares h, space, d; step -1 from 11 finds the last l
+    check('INSTRING(l, hello world, 1, 5) = 10, step 5 = 0, step -1 from 11 = 10', R, 1010).
 
 test_sub :-
     Src = "  MEMBER()\n  MAP\n    TestSub(),LONG\n  END\nTestSub PROCEDURE()\nS CSTRING(20)\n  CODE\n  S = SUB('Hello World', 7, 5)\n  RETURN(LEN(S))\n",
