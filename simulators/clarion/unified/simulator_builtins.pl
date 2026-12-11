@@ -316,6 +316,11 @@ builtin_call('POWER', [BaseExpr, ExpExpr], StateIn, StateIn, Result) :-
 
 % SIZE(x) - bytes in a record (PRE:Record or file), group, field or variable
 builtin_call('SIZE', [var(Name)], StateIn, StateIn, Size) :-
+    overlay_var(Name, StateIn, overlay(_, _, ESize, Dim, _)), !,
+    Size is ESize * Dim.
+builtin_call('SIZE', [array_access(Name, _)], StateIn, StateIn, ESize) :-
+    overlay_var(Name, StateIn, overlay(_, _, ESize, _, _)), !.
+builtin_call('SIZE', [var(Name)], StateIn, StateIn, Size) :-
     ( size_of(Name, StateIn, Size0) -> Size = Size0
     ; throw(error(unknown_size(Name), context('SIZE', 'Cannot tell how many bytes this is')))
     ).
@@ -524,7 +529,15 @@ builtin_call('CLOSE', [var(FileName)], StateIn, StateOut, none) :-
 % file or group field, or variable. (n, which asks for the lowest or
 % highest possible values, is not modelled: the label is cleared.)
 builtin_call('CLEAR', [var(Ref)|_], StateIn, StateOut, none) :-
+    overlay_var(Ref, StateIn, Marker), !,
+    overlay_reset(Marker, all, StateIn, StateOut).
+builtin_call('CLEAR', [var(Ref)|_], StateIn, StateOut, none) :-
     clear_label(Ref, StateIn, StateOut).
+% CLEAR(A[i]): one element of an overlay
+builtin_call('CLEAR', [array_access(Ref, IndexExpr)|_], StateIn, StateOut, none) :-
+    overlay_var(Ref, StateIn, Marker), !,
+    eval_expr(IndexExpr, StateIn, Index),
+    overlay_reset(Marker, Index, StateIn, StateOut).
 
 % A variable or group declared with this whole name (Copy:Record LIKE(...))
 clear_label(Ref, S0, S) :-
@@ -957,8 +970,8 @@ builtin_call('DISPLAY', [_, _], StateIn, StateIn, none).
 % when the DIM is known; here only a one-dimension array's size is available.
 builtin_call('MAXIMUM', [var(Name), DimExpr], StateIn, StateIn, Max) :-
     eval_expr(DimExpr, StateIn, Dim),
-    (   Dim =:= 1, get_var(Name, StateIn, array(Size, _, _))
-    ->  Max = Size
+    (   Dim =:= 1, get_var(Name, StateIn, V), ( V = array(Max0, _, _) ; V = overlay(_, _, _, Max0, _) )
+    ->  Max = Max0
     ;   throw(error(unknown_maximum(Name, Dim), context('MAXIMUM', 'Dimension of this array is not known')))
     ).
 

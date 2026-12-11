@@ -15,12 +15,44 @@
     text_slice/4,
     replace_slice/5,
     array_read/4,
-    is_clarion_constant/1
+    is_clarion_constant/1,
+    overlay_var/3,
+    overlay_get/5,
+    overlay_set/6,
+    overlay_reset/4
 ]).
 
 :- use_module(simulator_state).
 :- use_module(clarion_types).
 :- use_module(clarion_arrays).
+:- use_module(clarion_overlay).
+
+%% Overlays (clarion_overlay.pl): a variable whose value is overlay(Base, ...) keeps
+%% its elements in the bytes of the STRING Base.
+overlay_var(Name, State, Marker) :-
+    atom(Name), get_vars(State, Vars),
+    (   memberchk(var(Name, M), Vars) -> true
+    ;   upcase_atom(Name, U), member(var(N, M), Vars), atom(N), upcase_atom(N, U) -> true
+    ),
+    M = overlay(_, _, _, _, _), Marker = M.
+
+overlay_get(Marker, Index, Field, State, Value) :-
+    Marker = overlay(Base, _, _, _, _),
+    get_var(Base, State, Text),
+    overlay_read(Marker, Text, Index, Field, Value).
+
+overlay_set(Marker, Index, Field, Value, S0, S) :-
+    Marker = overlay(Base, _, _, _, _),
+    get_var(Base, S0, Text0),
+    overlay_write(Marker, Text0, Index, Field, Value, Text),
+    set_var(Base, Text, S0, S).
+
+% Index: an element, or all
+overlay_reset(Marker, Index, S0, S) :-
+    Marker = overlay(Base, _, _, _, _),
+    get_var(Base, S0, Text0),
+    overlay_clear(Marker, Text0, Index, Text),
+    set_var(Base, Text, S0, S).
 
 :- discontiguous eval_expr/3.
 
@@ -72,6 +104,8 @@ eval_expr(array_access(ArrayName, IndexExpr), State, Value) :-
     get_var(ArrayName, State, ArrayVal),
     ( ArrayVal = array(_, _, _)
     -> array_read(ArrayName, ArrayVal, Index, Value)
+    ; ArrayVal = overlay(_, _, _, _, _)
+    -> overlay_get(ArrayVal, Index, none, State, Value)
     ; is_text(ArrayVal)                % S[i]: one character
     -> text_slice(ArrayVal, Index, Index, Value)
     ;  Value = 0

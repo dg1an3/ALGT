@@ -378,6 +378,9 @@ assign_member(VarName, FieldName, Value, StateIn, StateOut) :-
         )
     ).
 
+assign_element(ArrayName, Index, Value, StateIn, StateOut) :-
+    overlay_var(ArrayName, StateIn, Marker), !,
+    overlay_set(Marker, Index, none, Value, StateIn, StateOut).
 assign_element(ArrayName, Index, Value0, StateIn, StateOut) :-
     ( declared_type(ArrayName, StateIn, Type, Size)
     -> coerce(Type, Size, Value0, Value)
@@ -421,7 +424,9 @@ exec_statement(array_update(Name, IndexExpr, Field, Op, Expr), StateIn, StateOut
 exec_statement(array_field_assign(ArrayName, IndexExpr, Field, Expr), StateIn0, StateOut, normal) :- !,
     eval_full_expr(IndexExpr, StateIn0, StateIn1, Index),
     eval_full_expr(Expr, StateIn1, StateIn, Value),
-    (   get_var(ArrayName, StateIn, Array),
+    (   overlay_var(ArrayName, StateIn, Marker)
+    ->  overlay_set(Marker, Index, Field, Value, StateIn, StateOut)
+    ;   get_var(ArrayName, StateIn, Array),
         array_element(Array, Index, Elem),
         ( Elem = group_val(P, Fields, Values) -> NewElem = group_val(P, Fields, NewValues)
         ; Elem = group_val(Fields, Values) -> NewElem = group_val(Fields, NewValues) )
@@ -647,7 +652,9 @@ eval_full_expr(array_access(ArrayName, IndexExpr), StateIn, StateOut, Value) :- 
 % A[i].Field — field of a GROUP array element (0 if the element is not a group)
 eval_full_expr(array_field_access(ArrayName, IndexExpr, Field), StateIn, State, Value) :- !,
     eval_full_expr(IndexExpr, StateIn, State, Index),
-    ( get_var(ArrayName, State, Array),
+    ( overlay_var(ArrayName, State, Marker)
+    -> overlay_get(Marker, Index, Field, State, Value)
+    ; get_var(ArrayName, State, Array),
       array_element(Array, Index, Elem),
       ( Elem = group_val(_, Fields, Values) ; Elem = group_val(Fields, Values) )
     -> get_group_field(Field, Fields, Values, Value)
@@ -939,6 +946,9 @@ builtin_args(UName, [Arg0|Args], StateIn, StateOut, [Arg1|Args1]) :-
     ( about_the_name(UName) -> Arg = Arg0 ; resolve_ref_arg(Arg0, StateIn, Arg) ),
     ( simple_arg(Arg)
     -> Arg1 = Arg, State1 = StateIn
+    ; Arg = array_access(N, IndexExpr), memberchk(UName, ['CLEAR', 'SIZE']), overlay_var(N, StateIn, _)
+    -> eval_full_expr(IndexExpr, StateIn, State1, Index),   % the element itself, not its value
+       Arg1 = array_access(N, number(Index))
     ;  eval_full_expr(Arg, StateIn, State1, Value),
        ( number(Value) -> Arg1 = number(Value)
        ; compound(Value) -> Arg1 = evaluated(Value)

@@ -108,3 +108,14 @@ gap('DIM''d GROUP OVER string: the record copies with its bytes',
     G, "", "",
     "  PLN:Slot[2].Amt = 180\n  SQ:Record :=: PLN:Record\n  ADD(SQ)\n  CLEAR(PLN:Record)\n  GET(SQ, 1)\n  PLN:Record :=: SQ:Record\n  RETURN(PLN:Slot[2].Amt)\n", "", 180) :-
     gap_slots(S), string_concat(S, "SQ QUEUE,PRE(SQ)\nRecord LIKE(PLN:Record)\n END\n", G).
+
+% --- Round trips through the bytes of other field types ---
+gap_mixed("Log FILE,DRIVER('TOPSPEED'),PRE(LG),CREATE\nRecord RECORD\nBin STRING(44)\nE GROUP,DIM(2),OVER(Bin)\nR REAL\nS SREAL\nTx STRING(3)\nD DECIMAL(5,1)\nL LONG\n END\n END\n END\n").
+gap('Overlay: negative PDECIMAL round trip',
+    G, "", "", "  PLN:Slot[1].Amt = -12.5\n  RETURN(PLN:Slot[1].Amt * 10)\n", "", -125) :- gap_slots(G).
+gap('Overlay larger than its STRING is an error',
+    "Big FILE,DRIVER('TOPSPEED'),PRE(BG),CREATE\nRecord RECORD\nBin STRING(5)\nE GROUP,DIM(2),OVER(Bin)\nL LONG\n END\n END\n END\n", "", "",
+    "  RETURN(0)\n", "", error(overlay_too_big('BG:E', 8, 5))).
+gap('Overlay: REAL, SREAL, STRING, DECIMAL and LONG fields',
+    G, "", "",
+    "  LG:E[2].R = 2.5\n  LG:E[2].S = -0.75\n  LG:E[2].Tx = 'abcd'\n  LG:E[2].D = -3.25\n  LG:E[2].L = -70000\n  LG:E[1].L = 9\n  IF LG:E[2].Tx <> 'abc' THEN RETURN(-1).\n  RETURN(LG:E[2].R * 1000 + LG:E[2].S * 100 + LG:E[2].D * 10 + LG:E[2].L + LG:E[1].L)\n", "", -67599) :- gap_mixed(G).

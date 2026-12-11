@@ -16,6 +16,7 @@
 :- use_module(library(occurs), [sub_term/2]).
 :- use_module(library(apply), [foldl/4]).
 :- use_module(library(yall)).
+:- use_module(clarion_overlay, [overlay_layout/3, type_byte_size/2]).
 
 :- use_module(library(dcg/basics), [string_without//2]).
 :- use_module(clarion_preproc, [preprocess_codes/4]).
@@ -100,7 +101,8 @@ parse_clarion(Source, AST, Options) :-
     preprocess_codes(Codes0, Defines, IncDirs, Codes),
     phrase(program(AST0), Codes),
     resolve_constants(AST0, AST1),
-    resolve_types(AST1, AST).
+    resolve_types(AST1, AST2),
+    resolve_overlays(AST2, AST).
 
 decl_bytes(global(N, T, _), N, B) :- type_size_bytes(T, B).
 decl_bytes(local(N, T, _), N, B) :- type_size_bytes(T, B).
@@ -113,6 +115,80 @@ type_size_bytes(T, B) :- atom(T), memberchk(T-B, [byte-1, short-2, ushort-2, lon
 type_size_bytes(T, B) :- compound(T), T =.. [F, N|_], integer(N),
     ( memberchk(F, [string, cstring, pstring]) -> B = N
     ; memberchk(F, [decimal, pdecimal]) -> B is N // 2 + 1 ).
+
+%% ==========================================================================
+%% Overlays
+%% ==========================================================================
+% A GROUP,DIM(n),OVER(x) in a record and an array declared OVER(x) take no
+% storage: they become overlay_decl(Name, Marker) (see clarion_overlay.pl),
+% declared next to the structure they belong to. A FILE's overlays become
+% globals. An overlay in a structure with PRE(P) is P:Name over P:x; without
+% a prefix, Label:Name over Label:x.
+
+resolve_overlays(program(Files0, Groups0, Globals0, Map, Procs0), program(Files, Groups, Globals, Map, Procs)) :-
+    overlay_decls(Files0, Files1),
+    overlay_decls(Groups0, Groups1),
+    overlay_decls(Globals0, Globals1),
+    partition(is_overlay_decl, Files1, FOvs, Files),
+    partition(is_overlay_decl, Groups1, GOvs, Groups),
+    append([Globals1, FOvs, GOvs], Globals),
+    overlay_term(Procs0, Procs).
+
+is_overlay_decl(overlay_decl(_, _)).
+
+% A declaration list: each structure is followed by the overlays taken out of it
+overlay_decls([], []).
+overlay_decls([D0|Ds0], Out) :-
+    (   strip_overlays(D0, D, Ovs) -> true
+    ;   D0 = over_array(N, T, Size, Base)
+    ->  type_byte_size(T, B), D = overlay_decl(N, overlay(Base, 0, B, Size, scalar(T))), Ovs = []
+    ;   overlay_term(D0, D), Ovs = []
+    ),
+    overlay_decls(Ds0, Rest),
+    append([D|Ovs], Rest, Out).
+
+overlay_term(T, T) :- \+ compound(T), !.
+overlay_term(L0, L) :- is_list(L0), !, overlay_decls(L0, L).
+overlay_term(T0, T) :- T0 =.. [F|As0], maplist(overlay_term, As0, As), T =.. [F|As].
+
+strip_overlays(file(N, P, A, Fs0), file(N, P, A, Fs), Ovs) :- strip_fields(Fs0, N, P, Fs, Ovs).
+strip_overlays(group(N, P, Fs0), group(N, P, Fs), Ovs) :- is_list(Fs0), strip_fields(Fs0, N, P, Fs, Ovs).
+strip_overlays(queue(N, Fs0), queue(N, Fs), Ovs) :- is_list(Fs0), strip_fields(Fs0, N, none, Fs, Ovs).
+strip_overlays(queue(N, P, Fs0), queue(N, P, Fs), Ovs) :- is_list(Fs0), strip_fields(Fs0, N, P, Fs, Ovs).
+
+strip_fields(Fs0, Label, P, Fs, Ovs) :-
+    ( nb_current(clarion_overlay_siblings, Old) -> true ; Old = [] ),
+    b_setval(clarion_overlay_siblings, Fs0),
+    strip_fields_(Fs0, Label, P, Fs, Ovs),
+    b_setval(clarion_overlay_siblings, Old).
+
+strip_fields_([], _, _, [], []).
+strip_fields_([F|Fs0], Label, P, Fs, Ovs) :-
+    (   F = overlay_group(N, Over, Dim, Sub)
+    ->  overlay_layout(Sub, Layout, Size),
+        overlay_fits(Label, P, N, Over, Size, Dim),
+        qualify(Label, P, N, QN), qualify(Label, P, Over, QOver),
+        Ovs = [overlay_decl(QN, overlay(QOver, 0, Size, Dim, Layout))|Ovs1], Fs = Fs1
+    ;   F = group(GN, GP, Sub0)
+    ->  strip_fields(Sub0, Label, P, Sub, SubOvs),
+        Fs = [group(GN, GP, Sub)|Fs1], append(SubOvs, Ovs1, Ovs)
+    ;   Fs = [F|Fs1], Ovs = Ovs1
+    ),
+    strip_fields_(Fs0, Label, P, Fs1, Ovs1).
+
+% The base is declared before the overlay; when it is a STRING in the same list,
+% the overlay must fit in it
+overlay_fits(Label, P, N, Over, Size, Dim) :-
+    nb_current(clarion_overlay_siblings, Sibs), upcase_atom(Over, U),
+    member(field(B, string(Len)), Sibs), upcase_atom(B, U), integer(Len), !,
+    Need is Size * Dim,
+    (   Need =< Len -> true
+    ;   qualify(Label, P, N, QN),
+        throw(error(overlay_too_big(QN, Need, Len), context(parse_clarion/2, 'The overlay needs more bytes than the STRING it is OVER')))
+    ).
+overlay_fits(_, _, _, _, _, _).
+
+qualify(Label, P, N, QN) :- ( P == none -> atomic_list_concat([Label, ':', N], QN) ; atomic_list_concat([P, ':', N], QN) ).
 
 %% ==========================================================================
 %% GROUP/QUEUE types
@@ -259,7 +335,6 @@ const_num(N) --> number(N), const_end_ahead, !.
 const_num(const(E)) --> add_expr(E).
 
 index_rest([I|Is]) --> expr(I), ws, ( ",", ws, index_rest(Is) ; { Is = [] } ).
-arg_end_ahead(S, S) :- S = [C|_], ( C == 0') ; C == 0', ).
 
 const_end_ahead(S, S) :- skip_blanks(S, R), R = [C|_], ( C == 0', ; C == 0') ).
 
@@ -393,9 +468,11 @@ top_decl_item(window(Name, Title)) -->
     { atom_codes(Title, TCs) }.
 
 % Array declaration: Name TYPE,DIM(n)
-top_decl_item(array(Name, Type, Size)) -->
+top_decl_item(Array) -->
     ident(Name), ws, type(Type), ws,
-    ",", ws, kw("DIM"), ws, "(", ws, dim_sizes(Size), ws, ")".
+    ",", ws, kw("DIM"), ws, "(", ws, dim_sizes(Size), ws, ")",
+    comma_attrs(local_attr, As),
+    { memberchk(over(V), As) -> Array = over_array(Name, Type, Size, V) ; Array = array(Name, Type, Size) }.
 
 % DIM(n) or DIM(n1, n2, ...): one size, or dims(Sizes) (made a flat array by resolve_types/2)
 dim_sizes(Size) --> const_num(S1), ws, dim_more(Ss), { Ss == [] -> Size = S1 ; Size = dims([S1|Ss]) }.
@@ -746,6 +823,8 @@ partition_decls([global(N,T,I)|Is], Fs, Gs, [global(N,T,I)|Vs]) :-
     partition_decls(Is, Fs, Gs, Vs).
 partition_decls([array(N,T,S)|Is], Fs, Gs, [array(N,T,S)|Vs]) :-
     partition_decls(Is, Fs, Gs, Vs).
+partition_decls([over_array(N,T,S,O)|Is], Fs, Gs, [over_array(N,T,S,O)|Vs]) :-
+    partition_decls(Is, Fs, Gs, Vs).
 partition_decls([window(N,T,A,C)|Is], Fs, Gs, [window(N,T,A,C)|Vs]) :-
     partition_decls(Is, Fs, Gs, Vs).
 partition_decls([window(N,T)|Is], Fs, Gs, [window(N,T)|Vs]) :-
@@ -850,11 +929,17 @@ group_attrs(none) --> [].
 field_list(Fields) --> star(field_decl, Fields).
 
 % Inline GROUP inside RECORD: Name GROUP[,OVER(x)][,PRE(x)] ... END
-field_decl(group(Name, Prefix, SubFields)) -->
+% With both DIM(n) and OVER(x) it is an overlay: n elements laid over the bytes of x
+% (overlay_group/4, see resolve_overlays/2). Otherwise its fields are flattened.
+field_decl(Group) -->
     field_name(Name), ws, kw("GROUP"), ws, !,
-    inline_group_attrs(Prefix), ws,
+    comma_attrs(inline_group_attr, As), ws,
     field_list(SubFields), ws,
-    end_or_dot.
+    end_or_dot,
+    { ( memberchk(over(O), As), memberchk(dim(D), As)
+      -> Group = overlay_group(Name, O, D, SubFields)
+      ;  ( memberchk(pre(P), As) -> Prefix = P ; Prefix = none ),
+         Group = group(Name, Prefix, SubFields) ) }.
 
 % Unnamed field holding a control equate: short(?Control) (popup-menu item tables).
 % Named after the control, since the group is only ever read through an OVER array.
@@ -909,14 +994,13 @@ field_name(Name) -->
     ).
 
 % Inline GROUP attributes, in any order: ,OVER(x) ,PRE(x) ,PRE() ,DIM(n)
-% (a DIM'd group's sub-fields are flattened like any other group: one element)
 inline_group_attrs(Prefix) -->
     comma_attrs(inline_group_attr, As),
     { ( memberchk(pre(P), As) -> Prefix = P ; Prefix = none ) }.
 
 inline_group_attr(over(N)) --> kw("OVER"), ws, "(", ws, ident(N), ws, ")".
 inline_group_attr(pre(P)) --> kw("PRE"), ws, "(", ws, ( ident(P) ; { P = none } ), ws, ")".
-inline_group_attr(dim(N)) --> kw("DIM"), ws, "(", ws, number(N), ws, ")".
+inline_group_attr(dim(N)) --> kw("DIM"), ws, "(", ws, const_num(N), ws, ")".
 
 % Group/Queue local attrs: handles ,OVER, ,PRE, ,TYPE in any combination
 group_local_attrs(Prefix) --> group_local_attrs(Prefix, _).
@@ -1102,10 +1186,11 @@ local_var(local(Name, Type, Init)) -->
 dec_kw(decimal) --> kw("DECIMAL").
 dec_kw(pdecimal) --> kw("PDECIMAL").
 
-% Local array: Name TYPE,DIM(Size)
-local_var(array(Name, Type, Size)) -->
+% Local array: Name TYPE,DIM(Size). With OVER(x) it has no storage of its own.
+local_var(Array) -->
     ident(Name), ws, type(Type), ws,
-    ",", ws, kw("DIM"), ws, "(", ws, dim_sizes(Size), ws, ")", !, comma_attrs(local_attr, _).
+    ",", ws, kw("DIM"), ws, "(", ws, dim_sizes(Size), ws, ")", !, comma_attrs(local_attr, As),
+    { memberchk(over(V), As) -> Array = over_array(Name, Type, Size, V) ; Array = array(Name, Type, Size) }.
 
 local_var(local(Name, Type, Init)) -->
     ident(Name), ws, type(Type), ws,
@@ -1126,7 +1211,7 @@ local_attr(auto) --> kw("AUTO").
 local_attr(static) --> kw("STATIC").
 local_attr(thread) --> kw("THREAD").
 local_attr(name(N)) --> kw("NAME"), ws, "(", ws, "'", qchars(Cs), "'", ws, ")", { atom_codes(N, Cs) }.
-local_attr(over(V)) --> kw("OVER"), ws, "(", ws, ident(V), ws, ")".
+local_attr(over(V)) --> kw("OVER"), ws, "(", ws, callable_name(V), ws, ")".
 
 is_builtin_type(Name) :-
     upcase_atom(Name, U),

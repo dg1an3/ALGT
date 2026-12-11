@@ -288,6 +288,8 @@ bridge_globals([window(Name, Title, Attrs, Controls)|Rest], Vars,
                [window(Name, Title, Attrs, Controls)|WRest], Main) :-
     bridge_globals(Rest, Vars, WRest, Main).
 % A type alias (SIGNED EQUATE(SHORT)) declares no variable
+bridge_globals([overlay_decl(Name, Marker)|Rest], [var(Name, 'OVERLAY', init(Marker))|VRest], Wins, Main) :- !,
+    bridge_globals(Rest, VRest, Wins, Main).
 bridge_globals([equate(_, type_alias(_))|Rest], VRest, Wins, Main) :- !,
     bridge_globals(Rest, VRest, Wins, Main).
 bridge_globals([equate(Name, Value)|Rest], [var(Name, Type, init(Value))|VRest], Wins, Main) :-
@@ -411,6 +413,9 @@ bridge_params([param(Name, Type)|Rest], [param(TypeAtom, Name)|BRest]) :-
     bridge_params(Rest, BRest).
 
 bridge_locals([], []).
+% No storage of its own: the value is the overlay marker (clarion_overlay.pl)
+bridge_locals([overlay_decl(Name, Marker)|Rest], [local_var(Name, 'OVERLAY', init(Marker))|BRest]) :- !,
+    bridge_locals(Rest, BRest).
 bridge_locals([instance_var(Name, ClassName)|Rest],
               [local_var(Name, custom(ClassName), init(none))|BRest]) :-
     bridge_locals(Rest, BRest).
