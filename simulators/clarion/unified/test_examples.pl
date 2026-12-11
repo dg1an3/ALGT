@@ -22,20 +22,106 @@ ex_check(Label, Got, Expected) :-
 %   do(Proc, Args)                     - call, ignore the result
 ex_run(S, [], S).
 ex_run(S0, [call(Label, Proc, Args, Expected)|T], S) :-
-    call_procedure(S0, Proc, Args, R, S1),
+    ex_call(S0, Proc, Args, R, S1),
     ex_check(Label, R, Expected),
     ex_run(S1, T, S).
 ex_run(S0, [do(Proc, Args)|T], S) :-
-    call_procedure(S0, Proc, Args, _, S1),
+    ex_call(S0, Proc, Args, _, S1),
     ex_run(S1, T, S).
+
+% A call that fails or throws is reported by name before the test stops.
+ex_call(S0, Proc, Args, R, S) :-
+    (   catch(call_procedure(S0, Proc, Args, R, S), E,
+              ( format("  ~w~w raised ~q~n", [Proc, Args, E]), fail ))
+    ->  true
+    ;   format("  ~w~w did not run~n", [Proc, Args]),
+        fail
+    ).
 
 % The module's own directory is searched for INCLUDE files, as the
 % Clarion project build does.
+% When the module does not load, the stage that failed is reported, and
+% for a parse failure each procedure is parsed alone to name the one the
+% parser cannot read.
 ex_session(RelPath, S) :-
     atom_concat('../../../clarion_projects/', RelPath, Path),
     read_file_to_string(Path, Src, []),
     file_directory_name(Path, Dir),
-    init_session(Src, S, [include_dirs([Dir])]).
+    Opts = [include_dirs([Dir])],
+    (   init_session(Src, S, Opts)
+    ->  true
+    ;   ex_diagnose(RelPath, Src, Opts),
+        fail
+    ).
+
+ex_diagnose(RelPath, Src, Opts) :-
+    (   \+ parse_clarion(Src, _, Opts)
+    ->  format("  ~w does not parse~n", [RelPath]),
+        ex_split_procedures(Src, Head, Procs),
+        (   \+ parse_clarion(Head, _, Opts)
+        ->  format("    the module data or MAP does not parse~n")
+        ;   forall(( member(Name-Body, Procs),
+                     string_concat(Head, Body, One),
+                     \+ parse_clarion(One, _, Opts) ),
+                   format("    procedure ~w does not parse~n", [Name]))
+        )
+    ;   parse_clarion(Src, AST, Opts),
+        \+ bridge_ast(AST, _)
+    ->  format("  ~w parses but does not bridge~n", [RelPath])
+    ;   format("  ~w parses and bridges but its globals or procedures do not load~n", [RelPath])
+    ).
+
+% Head is everything before the first procedure; Procs pairs each
+% procedure (or routine) label with its text. A procedure starts at a
+% line whose first word, in column 1, is followed by PROCEDURE.
+ex_split_procedures(Src, Head, Procs) :-
+    split_string(Src, "\n", "", Lines),
+    ex_after_map(Lines, Pre, Post),
+    ex_chunks(Post, none, Pre, HeadLines, Procs0),
+    atomic_list_concat(HeadLines, '\n', HeadA),
+    atom_string(HeadA, Head0),
+    string_concat(Head0, "\n", Head),
+    Procs = Procs0.
+
+% Procedures follow the module's MAP ... END; CLASS members before it
+% can also start in column 1, so the search starts after the MAP.
+ex_after_map(Lines, Pre, Post) :-
+    (   append(P1, [M|Rest], Lines),
+        normalize_space(string(MU0), M), string_upper(MU0, "MAP"),
+        append(P2, [E|Post0], Rest),
+        normalize_space(string(EU0), E), string_upper(EU0, "END")
+    ->  append(P1, [M|P2], P12), append(P12, [E], Pre), Post = Post0
+    ;   Pre = [], Post = Lines
+    ).
+
+ex_chunks([], _, Acc, Acc, []).
+ex_chunks([L|Ls], Cur, Acc, Head, Procs) :-
+    (   ex_proc_start(L, Name)
+    ->  ex_take_body(Ls, Body, Rest),
+        atomic_list_concat([L|Body], '\n', BodyA),
+        atom_string(BodyA, BodyS),
+        string_concat(BodyS, "\n", BodyS1),
+        Procs = [Name-BodyS1|More],
+        Head = Acc,
+        ex_chunks(Rest, Cur, Acc, _, More)
+    ;   append(Acc, [L], Acc1),
+        ex_chunks(Ls, Cur, Acc1, Head, Procs)
+    ).
+
+ex_take_body([], [], []).
+ex_take_body([L|Ls], Body, Rest) :-
+    (   ex_proc_start(L, _)
+    ->  Body = [], Rest = [L|Ls]
+    ;   Body = [L|B1], ex_take_body(Ls, B1, Rest)
+    ).
+
+ex_proc_start(Line, Name) :-
+    sub_atom(Line, 0, 1, _, C), char_type(C, csym),
+    split_string(Line, " \t", " \t", [Name0|Words]),
+    exclude(==(""), Words, [W|_]),
+    string_upper(W, WU),
+    ( sub_string(WU, 0, _, _, "PROCEDURE") ; WU == "ROUTINE" ; sub_string(WU, 0, _, _, "FUNCTION") ),
+    atom_string(Name, Name0).
 
 %------------------------------------------------------------
 % dH RT_MODEL plan review (clarion_projects/dh-rtmodel)

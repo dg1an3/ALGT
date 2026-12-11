@@ -40,7 +40,7 @@ RedialClass  CLASS,TYPE
 Attempts       LONG
 MaxTries       LONG
 Init           PROCEDURE(LONG maxTries)
-TryAgain       PROCEDURE(),LONG
+TryAgain       PROCEDURE,LONG
              END
 
   MAP
@@ -338,7 +338,7 @@ RedialClass.Init  PROCEDURE(LONG maxTries)
   SELF.Attempts = 0
   SELF.MaxTries = maxTries
 
-RedialClass.TryAgain PROCEDURE()
+RedialClass.TryAgain PROCEDURE
   CODE
   IF SELF.Attempts >= SELF.MaxTries THEN RETURN 0.
   SELF.Attempts += 1
