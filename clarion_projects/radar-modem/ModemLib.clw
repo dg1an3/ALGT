@@ -64,7 +64,7 @@ TryAgain       PROCEDURE,LONG
     MlResultToText(LONG resultCode, LONG bufPtr),LONG,C,NAME('MLResultToText'),EXPORT
     ! --- Line framing, transfer time and redial ---
     MLParity(LONG ch),LONG,C,NAME('MLParity'),EXPORT
-    MLChecksum(*CSTRING data),LONG,C,NAME('MLChecksum'),EXPORT
+    MLChecksum(*CSTRING frame),LONG,C,NAME('MLChecksum'),EXPORT
     MLIsDialCommand(*CSTRING cmd),LONG,C,NAME('MLIsDialCommand'),EXPORT
     MLTransferMs(LONG bytes),LONG,C,NAME('MLTransferMs'),EXPORT
     MLTransferMsAt(LONG bytes, LONG baud),LONG,C,NAME('MLTransferMsAt'),EXPORT
@@ -278,13 +278,13 @@ c       LONG
 ! MLChecksum — 16-bit rotate-and-xor checksum of a picture header,
 ! skipping blanks (the terminal padded headers with spaces)
 ! -----------------------------------------------------------------
-MLChecksum        PROCEDURE(*CSTRING data)
+MLChecksum        PROCEDURE(*CSTRING frame)
 Sum     ULONG(0)
 I       LONG
   CODE
-  LOOP I = 1 TO LEN(data)
-    IF SUB(data, I, 1) = ' ' THEN CYCLE.
-    Sum = BXOR(BSHIFT(Sum, 1), VAL(SUB(data, I, 1)))
+  LOOP I = 1 TO LEN(frame)
+    IF SUB(frame, I, 1) = ' ' THEN CYCLE.
+    Sum = BXOR(BSHIFT(Sum, 1), VAL(SUB(frame, I, 1)))
     Sum = BAND(Sum, 0FFFFh)
   END
   RETURN Sum

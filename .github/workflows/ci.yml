@@ -48,3 +48,17 @@ jobs:
             echo "::error::ODBC tests were skipped"
             exit 1
           fi
+
+      - name: Check the medical and RADAR examples use every simulator feature
+        working-directory: simulators/clarion/unified
+        run: python3 check_example_coverage.py
+
+      - name: Run project DLL tests against the simulator
+        working-directory: simulators/clarion/unified/dll_standin
+        run: |
+          for t in brimstone-optim/test_optimlib.py dh-mtl/test_mtllib.py \
+                   dh-rtmodel/test_rtmodellib.py python-dll/test_mathlib.py; do
+            echo "::group::$t"
+            python3 run_dll_test.py "../../../../clarion_projects/$t"
+            echo "::endgroup::"
+          done
