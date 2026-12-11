@@ -272,6 +272,11 @@ Tests: `test_form_gaps.pl` (one case per construct).
 - **`L:G LIKE(T),PRE(L),OVER(pg)`** with `pg` a `*GROUP` parameter (or any group) has no storage of its own: `L:G` and `L:Field` are the caller's group (`like_over/3` type, bound in `init_locals`).
 - **Built-ins:** `STRPOS(s, pattern[, mode])` with `MATCH:Simple`/`Wild`/`Regular` (default) and `MATCH:NoCase`, through library(pcre); Clarion's `{ }` groups are read as `( )`; `MATCH:Soundex` throws. `MATCH:*` are implicit equates. `CHARLEN` (one byte is one character), `INRANGE`. `INSTRING(sub, s [, step [, start]])` as documented: step defaults to `LEN(sub)` and start to 1, so `INSTRING('world', 'hello world')` is 0; pass a step of 1 to try every position. (Until 2026-12-11 the simulator searched every position and read a third argument as the start.)
 - **`BSTRING`** (OLE BSTR) is a variable-length string.
+- **String literals** are decoded as the compiler reads them: `<n>` and `<n,n,...>` are characters by code (decimal, or hex with a trailing `h`), `<<` is `<`, `X{n}` repeats `X` n times, `{{` is `{`. This applies to expressions, `EQUATE('...')` and `STRING('...')` initial values. (Until 2026-12-11 the text was kept as written, so `'<13,10>'` was 8 characters.)
+- **Declarations:** a QUEUE or GROUP field `LIKE(PRE:Group)` gets the group's fields (a FILE record group, flattened, gives its leaf fields); `Name GROUP(Type).` inside a structure is `LIKE(Type)`; `DIM(EQUATE)` on fields; global variables take `STATIC`, `THREAD`, `NAME`; MAP prototypes take `PROC`.
+- **FILE field `NAME('Column')`** is kept: the file's `columns([Field-Column])` attribute, bound at run time as `file_columns(File)`, for code that maps SQL result columns to fields (the column of a SQL driver is the NAME, not the label). The NAMEs of fields outside a FILE are dropped.
+- **Operators and built-ins:** `XOR`; `SETCURSOR` (no effect), with `CURSOR:Wait`/`Arrow`/`None` as implicit equates. A keyed QUEUE `ADD`/`SORT` finds key fields named with a colon prefix (`PRE(M:Q)`, `M:Q:Field`).
+- **Speed:** a procedure return no longer copies the caller's whole state in a `yall` lambda (copy_term on every global); a long run with many calls was over 90% copying.
 - **Not yet:** an OVER group without DIM is still flattened (its fields have their own storage), and DIM on a group without OVER still simulates one element.
 
 ### 6. ADDRESS/MemCopy simulation
@@ -315,7 +320,7 @@ call_procedure(Session, ProcName, Args, Result, Session2).
 exec_program(Source, Events, Result).
 ```
 
-## Test Coverage (586 checks as of 2026-11-30; `test_fidelity_any_directory` fails on Windows, also on main: process_create rejects the quoted goal)
+## Test Coverage (610 checks as of 2026-12-11; `test_fidelity_any_directory` fails on Windows, also on main: process_create rejects the quoted goal)
 
 - **Parser + Bridge** (11): MEMBER parse, MathLib, SensorLib, DiagnosisStore, FormDemo, OdbcStore, control_flow.clw PROGRAM
 - **Arithmetic** (4): MathAdd, Multiply with various inputs

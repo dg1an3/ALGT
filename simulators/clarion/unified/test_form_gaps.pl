@@ -13,7 +13,11 @@ test_form_gaps :-
     format("~nForm gap tests:~n"),
     forall(gap(Label, G0, Map, Loc, Code, Procs, Exp),
            ( ( G0 = files(Extra) -> fid_files(F), string_concat(F, Extra, G) ; G = G0 ),
-             run_fid(fid(Label, G, Map, Loc, Code, Procs, Exp)) )).
+             run_fid(fid(Label, G, Map, Loc, Code, Procs, Exp)) )),
+    fid_source("F FILE,DRIVER('MEMORY'),PRE(FF)\nRecord RECORD\nA LONG,NAME('ColA')\nG GROUP\nB STRING(4),NAME('ColB')\n  END\nC SHORT\n  END\n  END\n", "", "", "  RETURN(0)\n", "", Src),
+    parse_clarion(Src, AST),
+    ( sub_term(file('F', _, Attrs, _), AST), memberchk(columns(Cols), Attrs) -> true ; Cols = none ),
+    check('FILE fields with NAME() are its columns', Cols, ['A'-'ColA', 'B'-'ColB']).
 
 gap_window("W WINDOW('w'),AT(0,0,10,10)\n BUTTON('a'),AT(0,0,1,1),USE(?A)\n BUTTON('b'),AT(0,0,1,1),USE(?B)\n BUTTON('l'),AT(0,0,1,1),USE(?L:Item:Edit)\n END\n").
 
@@ -29,6 +33,21 @@ gap(':=: record to group by name',
 gap(':=: PRE:Record to PRE:Record',
     files("SQ QUEUE,PRE(SQ)\nID LONG\nN SHORT\n END\n"), "", "",
     "  ITM:ID = 9\n  SQ:N = 2\n  SQ:Record :=: ITM:Record\n  RETURN(SQ:ID * 10 + SQ:N)\n", "", 92).
+
+% --- LIKE(PRE:Group) and LIKE(PRE:Field) as QUEUE and GROUP fields ---
+gap_acct_dt("Acct FILE,DRIVER('TOPSPEED'),PRE(ACC),CREATE\nRecord RECORD\nID LONG\nOpen_DtTm GROUP\nOpen_Date DATE\nOpen_Time TIME\n END\nAmt PDECIMAL(7,2)\n END\n END\n").
+gap('QUEUE field LIKE(PRE:Group) has the group''s fields',
+    G, "", "",
+    "  RQ:When.Open_Date = 80000\n  RQ:When.Open_Time = 4500\n  ADD(RQ)\n  CLEAR(RQ)\n  GET(RQ, 1)\n  RETURN(RQ:When.Open_Date + RQ:When.Open_Time)\n", "", 84500) :-
+    gap_acct_dt(F), string_concat(F, "RQ QUEUE,PRE(RQ)\nID LIKE(ACC:ID)\nWhen LIKE(ACC:Open_DtTm)\n END\n", G).
+gap('GROUP field LIKE(PRE:Field) takes the field''s type',
+    G, "", "",
+    "  R:Amt = 2.345\n  R:N = 7.9\n  RETURN(R:Amt * 100 + R:N)\n", "", 242) :-
+    gap_acct_dt(F), string_concat(F, "R GROUP,PRE(R)\nAmt LIKE(ACC:Amt)\nN LIKE(ACC:ID)\n END\n", G).
+
+gap('QUEUE field Name GROUP(Type). has the type''s fields',
+    "GT GROUP,TYPE\nA LONG\nB LONG\n END\nQ QUEUE,PRE(Q)\nH LONG\nG GROUP(GT).\nT LONG\n END\n", "", "",
+    "  Q:H = 1\n  Q:G.B = 5\n  Q:T = 7\n  ADD(Q)\n  CLEAR(Q)\n  GET(Q, 1)\n  RETURN(Q:H * 100 + Q:G.B * 10 + Q:T)\n", "", 157).
 
 % --- QUEUE(Type), GROUP(Type) and a label typed by a QUEUE/GROUP type ---
 gap('QUEUE(Type) has the type''s fields',
@@ -82,6 +101,25 @@ gap('STRPOS: Wild + NoCase, Regular + NoCase, Simple, no match',
     "", "", "S STRING(30)\n",
     "  S = 'bid daily x2/day'\n  RETURN(STRPOS(S, 'DAILY', Match:Wild + Match:NoCase) * 10000 + STRPOS(S, '[1-9]/Day', Match:Regular + Match:NoCase) * 100 + STRPOS(S, 'd*', Match:Simple) + STRPOS(S, 'zz'))\n",
     "", 51200).
+gap('MAP prototype with PROC attribute, result ignored',
+    "", "    Bump(LONG N), LONG, PROC\n", "C LONG\n", "  Bump(2)\n  C = Bump(3)\n  RETURN(C)\n", "Bump PROCEDURE(LONG N)\n  CODE\n  RETURN(N * 10)\n", 30).
+gap('DIM(EQUATE) on QUEUE fields parses (the dimension is not simulated)',
+    "N EQUATE(3)\nQ QUEUE,PRE(Q)\nA SHORT,  DIM(N)\nB LIKE(Q:A),DIM(N)\nC LONG\n END\n", "", "", "  Q:C = 4\n  RETURN(Q:C)\n", "", 4).
+gap('global with STATIC, THREAD attributes',
+    "M:N LONG,STATIC,THREAD\nT SHORT(5),THREAD\n", "", "", "  M:N = 3\n  RETURN(M:N * 10 + T)\n", "", 35).
+gap('SETCURSOR does nothing',
+    "", "", "", "  SETCURSOR(CURSOR:Wait)\n  SETCURSOR()\n  RETURN(1)\n", "", 1).
+gap('keyed ADD and SORT on a queue whose PRE has a colon',
+    "Q QUEUE,PRE(M:Q)\nID LONG\nV LONG\n END\n", "", "",
+    "  M:Q:ID = 5\n  M:Q:V = 1\n  ADD(Q, M:Q:ID)\n  M:Q:ID = 2\n  M:Q:V = 2\n  ADD(Q, M:Q:ID)\n  SORT(Q, -M:Q:ID)\n  GET(Q, 1)\n  RETURN(M:Q:ID * 10 + M:Q:V)\n", "", 51).
+gap('<n> escapes and {n} repeats in string literals and EQUATEs',
+    "LF EQUATE('<10>')\nS STRING('a<13,10>b')\n", "", "",
+    "  RETURN(VAL(LF) * 100000 + LEN(S) * 10000 + VAL(S[2]) * 100 + LEN('x{3}<<<0FFh>') + VAL('<0FFh>') - 255 + INSTRING('{{', '{{a', 1))\n", "", 1041306).
+gap('a FILE field''s NAME() is kept as its column',
+    "F FILE,DRIVER('MEMORY'),PRE(FF)\nRecord RECORD\nA LONG,NAME('ColA')\nB STRING(4)\nBin STRING(8),NAME('Raw')\nG GROUP,DIM(2),OVER(Bin)\nX LONG\n  END\n  END\n  END\n", "", "",
+    "  FF:Bin = '<1,0,0,0,2,0,0,0>'\n  RETURN(FF:G[2].X * 10 + FF:A)\n", "", 20).
+gap('XOR',
+    "", "", "", "  RETURN((1 XOR 0) * 1000 + (1 xor 1) * 100 + (0 XOR 0) * 10 + (2 = 2 XOR 3 = 4))\n", "", 1001).
 gap('INRANGE(value, low, high)',
     "", "", "", "  RETURN(INRANGE(3, 1, 5) * 100 + INRANGE(7, 1, 5) * 10 + INRANGE(5, 5, 5))\n", "", 101).
 gap('CHARLEN is LEN in characters',

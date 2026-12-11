@@ -75,7 +75,7 @@ pc('a GROUP without PRE: G:Field', "G GROUP\nB LONG(4)\n  END\n", "", "  G:B += 
 pc('G.Field converts to the field type', "G GROUP\nB BYTE\n  END\n", "", "  G.B = 300\n  RETURN(G.B)\n", 44).
 pc('a called procedure does not see a local GROUP', "C LONG(0)\nG GROUP\nB LONG(9)\n  END\n", "G GROUP\nB LONG(4)\n  END\n", "  G.B = 5\n  RETURN(G.B * 10 + SeeG())\n", 59).
 
-pc('a whole REAL joins as text without .0', "", "R REAL(7)\n", "  RETURN('<' & R & '>' = '<7>')\n", 1).
+pc('a whole REAL joins as text without .0', "", "R REAL(7)\n", "  RETURN('<<' & R & '>' = '<<7>')\n", 1).
 pc('a REAL array index', "", "A LONG,DIM(3)\nR REAL(2)\n", "  A[R] = 5\n  A[R + 0.5] += 1\n  RETURN(A[2])\n", 6).
 pc('REAL positions in SUB, slices and INSTRING', "", "S STRING('abcdef')\nR REAL(2)\n", "  RETURN((SUB(S, R, R) = 'bc') * 100 + (S[R : R + 1] = 'bc') * 10 + INSTRING('e', S, R))\n", 115).
 pc('SQRT divides as a REAL', "", "", "  RETURN(SQRT(25) / 2)\n", 2.5).

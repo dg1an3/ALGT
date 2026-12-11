@@ -264,6 +264,10 @@ implicit_equate('MATCH:WILD', 1).
 implicit_equate('MATCH:REGULAR', 2).
 implicit_equate('MATCH:SOUNDEX', 3).
 implicit_equate('MATCH:NOCASE', 16).
+% CURSOR:* (for SETCURSOR): markers, not Clarion's values; SETCURSOR ignores its argument
+implicit_equate('CURSOR:WAIT', 'cursor:wait').
+implicit_equate('CURSOR:ARROW', 'cursor:arrow').
+implicit_equate('CURSOR:NONE', 'cursor:none').
 
 %% declare_type(+Name, +TypeTerm, +StateIn, -StateOut)
 %  Values later assigned to Name are converted to this type.

@@ -99,7 +99,8 @@ parse_clarion(Source, AST, Options) :-
     option(defines(Defines), Options, []),
     option(include_dirs(IncDirs), Options, []),
     preprocess_codes(Codes0, Defines, IncDirs, Codes),
-    phrase(program(AST0), Codes),
+    phrase(program(AST00), Codes),
+    strip_named(AST00, AST0),
     resolve_constants(AST0, AST1),
     resolve_types(AST1, AST2),
     resolve_overlays(AST2, AST).
@@ -423,9 +424,11 @@ top_decl_item(file(Name, Prefix, Attrs, Fields)) -->
     word(Name), ws, kw("FILE"), ws, !,
     file_attrs(Attrs0, Prefix), ws,
     key_decls(Keys), ws,
-    record_block(Fields), ws,
+    record_block(Fields0), ws,
     end_or_dot,
-    { exclude_pre(Attrs0, Attrs1), append(Attrs1, Keys, Attrs) }.
+    { exclude_pre(Attrs0, Attrs1), append(Attrs1, Keys, Attrs2),
+      field_columns(Fields0, Fields, Cols),
+      ( Cols == [] -> Attrs = Attrs2 ; append(Attrs2, [columns(Cols)], Attrs) ) }.
 
 % GROUP declaration
 top_decl_item(group(Name, Prefix, Fields)) -->
@@ -559,7 +562,7 @@ top_decl_item(equate(Name, Value)) -->
     callable_name(Name), ws, kw("EQUATE"), ws, !,
     "(", ws, equate_value(Value), ws, ")".
 
-equate_value(Value) --> "'", qchars(Cs), "'", !, { atom_codes(Value, Cs) }.
+equate_value(Value) --> "'", qchars(Cs0), "'", !, { string_lit_codes(Cs0, Cs), atom_codes(Value, Cs) }.
 % A type alias (SIGNED EQUATE(SHORT)): kept as type_alias(Type); it gives no value.
 equate_value(type_alias(Type)) --> word(W), { downcase_atom(W, Type), equate_type_name(Type) }, !.
 equate_value(Value) --> const_num(Value).
@@ -579,7 +582,14 @@ top_decl_item(global(Name, string(Len), Init)) -->
 % Global variable: Name TYPE(Init)
 top_decl_item(global(Name, Type, Init)) -->
     ident(Name), ws, type(Type), ws,
-    ( "(", ws, const_num(Init), ws, ")" ; { Init = 0 } ).
+    ( "(", ws, const_num(Init), ws, ")" ; { Init = 0 } ),
+    comma_attrs(global_attr, _).
+
+% Storage attributes on a global (,STATIC ,THREAD ,NAME('x')): one program, one
+% thread, so they do not change simulation. OVER is not accepted here.
+global_attr(static) --> kw("STATIC").
+global_attr(thread) --> kw("THREAD").
+global_attr(name(N)) --> kw("NAME"), ws, "(", ws, "'", qchars(Cs), "'", ws, ")", { atom_codes(N, Cs) }.
 
 % Global object: Name ClassName (both on one line; ClassName not a keyword/type)
 top_decl_item(global_instance(Name, ClassName)) -->
@@ -966,6 +976,9 @@ field_list(Fields) --> star(field_decl, Fields).
 % Inline GROUP inside RECORD: Name GROUP[,OVER(x)][,PRE(x)] ... END
 % With both DIM(n) and OVER(x) it is an overlay: n elements laid over the bytes of x
 % (overlay_group/4, see resolve_overlays/2). Otherwise its fields are flattened.
+% Name GROUP(TypeName). inside a structure: the fields of a GROUP,TYPE, as LIKE(TypeName)
+field_decl(field(Name, like(Base, []))) -->
+    field_name(Name), ws, kw("GROUP"), ws, "(", ws, word(Base), ws, ")", ws, end_or_dot, !.
 field_decl(Group) -->
     field_name(Name), ws, kw("GROUP"), ws, !,
     comma_attrs(inline_group_attr, As), ws,
@@ -989,16 +1002,27 @@ field_decl(field_init(Name, string(Len), Init)) --> field_name(Name), ws, string
 field_decl(field_init(Name, Type, Init)) -->
     field_name(Name), ws, type(Type), { \+ takes_length(Type) },
     ws_nonnl, "(", ws, const_num(Init), ws, ")", !, comma_attrs(field_attr, _).
-field_decl(field(Name, Type)) --> field_name(Name), ws, type(Type), comma_attrs(field_attr, _).
+field_decl(F) --> field_name(Name), ws, type(Type), comma_attrs(field_attr, As),
+    { memberchk(name(Col), As) -> F = named(field(Name, Type), Col) ; F = field(Name, Type) }.
+
+% named(Field, Column): a field with NAME('Column'). In a FILE the names become the
+% file's columns([Field-Column]) attribute, the column a SQL driver reads and writes;
+% elsewhere they are dropped (see field_columns/3, strip_named/2).
+field_columns(T, T, []) :- \+ compound(T), !.
+field_columns(named(F, Col), F, [N-Col]) :- !, arg(1, F, N).
+field_columns(T0, T, Cols) :-
+    T0 =.. [Fn|As0], foldl([A0, A, C0, C]>>( field_columns(A0, A, C1), append(C0, C1, C) ), As0, As, [], Cols),
+    T =.. [Fn|As].
+strip_named(T0, T) :- field_columns(T0, T, _).
 
 % In STRING(10) the parentheses hold the length, not an initial value
 takes_length(T) :- memberchk(T, [string, cstring, pstring, decimal, pdecimal]).
 
-% Attributes after a field's type. They do not change simulation (NAME is the
-% SQL column name, |NULLABLE a driver hint), so they are parsed and dropped.
+% Attributes after a field's type. NAME, a FILE field's SQL column, is kept (see
+% named/2); the rest do not change simulation (|NULLABLE is a driver hint) and are dropped.
 field_attr(name(N)) --> kw("NAME"), ws, "(", ws, "'", qchars(Cs), "'", ws, ")", { atom_codes(N, Cs) }.
 field_attr(over(N)) --> kw("OVER"), ws, "(", ws, ident(N), ws, ")".
-field_attr(dim(N)) --> kw("DIM"), ws, "(", ws, number(N), ws, ")".
+field_attr(dim(N)) --> kw("DIM"), ws, "(", ws, const_num(N), ws, ")".
 field_attr(binary) --> kw("BINARY").
 
 %% --- LIKE(Ref) and STRING('init') declarations ---
@@ -1009,15 +1033,15 @@ like_decl(Ref, Attrs) -->
     comma_attrs(like_attr, Attrs).
 
 like_attr(pre(P)) --> kw("PRE"), ws, "(", ws, ( ident(P) ; { P = none } ), ws, ")".
-like_attr(dim(N)) --> kw("DIM"), ws, "(", ws, number(N), ws, ")".
+like_attr(dim(N)) --> kw("DIM"), ws, "(", ws, const_num(N), ws, ")".
 like_attr(over(N)) --> kw("OVER"), ws, "(", ws, callable_name(N), ws, ")".
 like_attr(name(N)) --> kw("NAME"), ws, "(", ws, "'", qchars(Cs), "'", ws, ")", { atom_codes(N, Cs) }.
 like_attr(attr(A)) --> word(A).
 
 % STRING('text'): the declared length is the length of the initial value
 string_init(Len, Init) -->
-    kw("STRING"), ws, "(", ws, "'", qchars(Cs), "'", ws, ")",
-    { atom_codes(Init, Cs), length(Cs, Len) }.
+    kw("STRING"), ws, "(", ws, "'", qchars(Cs0), "'", ws, ")",
+    { string_lit_codes(Cs0, Cs), atom_codes(Init, Cs), length(Cs, Len) }.
 
 % Field name: like ident but allows keywords (fields can be named Record, Date, etc.)
 % Supports colon-chains like Tag:Style, Dose_Ttl:Display:Style
@@ -1102,6 +1126,7 @@ map_attr(raw) --> kw("RAW").
 map_attr(pascal) --> kw("PASCAL").
 map_attr(private) --> kw("PRIVATE").
 map_attr(export) --> kw("EXPORT").
+map_attr(proc) --> kw("PROC").      % the return value may be ignored
 map_attr(name(N)) -->
     kw("NAME"), ws, "(", ws, "'", qchars(Cs), "'", ws, ")",
     { atom_codes(N, Cs) }.
@@ -1211,8 +1236,8 @@ local_var(local(Name, string(Len), Init)) -->
 local_var(local(Name, long, Value)) -->
     callable_name(Name), ws, kw("EQUATE"), ws, "(", ws, number(Value), ws, ")", !.
 local_var(local(Name, string(Len), Value)) -->
-    callable_name(Name), ws, kw("EQUATE"), ws, "(", ws, "'", qchars(Cs), "'", ws, ")", !,
-    { atom_codes(Value, Cs), length(Cs, Len) }.
+    callable_name(Name), ws, kw("EQUATE"), ws, "(", ws, "'", qchars(Cs0), "'", ws, ")", !,
+    { string_lit_codes(Cs0, Cs), atom_codes(Value, Cs), length(Cs, Len) }.
 
 % Local DECIMAL/PDECIMAL with its initial value inside the type: Name PDECIMAL(3,1, 89.9)
 local_var(local(Name, Type, Init)) -->
@@ -1608,6 +1633,7 @@ expr(E) --> or_expr(E).
 
 or_expr(E) --> and_expr(L), ws, or_rest(L, E).
 or_rest(L, E) --> kw("OR"), ws, and_expr(R), ws, or_rest(or(L, R), E).
+or_rest(L, E) --> kw("XOR"), ws, and_expr(R), ws, or_rest(xor(L, R), E).
 or_rest(E, E) --> [].
 
 and_expr(E) --> compare_expr(L), ws, and_rest(L, E).
@@ -1644,7 +1670,7 @@ primary(lit(N))    --> number(N), !.
 primary(E) --> "+", ws, primary(E), !.
 % Unary minus on a non-literal: -Expr
 primary(sub(lit(0), E)) --> "-", ws, primary(E), !.
-primary(lit(S))    --> "'", qchars(Cs), "'", { atom_codes(S, Cs) }, !.
+primary(lit(S))    --> "'", qchars(Cs0), "'", { string_lit_codes(Cs0, Cs), atom_codes(S, Cs) }, !.
 % Picture token (@n02, @d17, @t3, @s20, @P.###P): kept as text, e.g. FORMAT(X, @n02)
 primary(lit(P))    --> "@", [C], { code_type(C, alpha) }, picture_rest(Cs), !,
     { atom_codes(P, [0'@, C|Cs]) }.
@@ -1881,6 +1907,33 @@ digits([D|Ds]) --> digit(D), !, digits(Ds).
 digits([]) --> [].
 
 % Quoted characters (returns code list)
+%% string_lit_codes(+Raw, -Codes): a string literal's characters, as the compiler reads them.
+%  <n> or <n,n,...> is characters by code (decimal, or hexadecimal with a trailing h,
+%  e.g. <13,10>, <0FFh>), << is <; X{n} is X repeated n times, {{ is {. A < or { that
+%  does not start one of these is kept as it is.
+string_lit_codes(Raw, Codes) :- lit_codes(Raw, [], Rev), reverse(Rev, Codes).
+lit_codes([], Acc, Acc).
+lit_codes([0'<, 0'<|R], Acc, Out) :- !, lit_codes(R, [0'<|Acc], Out).
+lit_codes([0'<|R], Acc, Out) :-
+    append(Inside, [0'>|Rest], R), \+ memberchk(0'>, Inside),
+    split_on_comma(Inside, Parts), Parts \== [], maplist(code_number, Parts, Ns), !,
+    reverse(Ns, RN), append(RN, Acc, Acc1), lit_codes(Rest, Acc1, Out).
+lit_codes([0'{, 0'{|R], Acc, Out) :- !, lit_codes(R, [0'{|Acc], Out).
+lit_codes([0'{|R], [C|Acc], Out) :-
+    append(Ds, [0'}|Rest], R), Ds \== [], maplist([D]>>code_type(D, digit), Ds), !,
+    number_codes(N, Ds), N1 is N - 1, length(More, N1), maplist(=(C), More),
+    append(More, [C|Acc], Acc1), lit_codes(Rest, Acc1, Out).
+lit_codes([C|R], Acc, Out) :- lit_codes(R, [C|Acc], Out).
+split_on_comma(Cs, Parts) :- split_on_comma_(Cs, [], Parts).
+split_on_comma_([], Cur, [P]) :- reverse(Cur, P0), trim_codes(P0, P).
+split_on_comma_([0',|R], Cur, [P|Ps]) :- !, reverse(Cur, P0), trim_codes(P0, P), split_on_comma_(R, [], Ps).
+split_on_comma_([C|R], Cur, Ps) :- split_on_comma_(R, [C|Cur], Ps).
+trim_codes(Cs, T) :- atom_codes(A, Cs), normalize_space(codes(T), A).
+code_number(Cs, N) :- Cs \== [], maplist([D]>>code_type(D, digit), Cs), !, number_codes(N, Cs).
+code_number(Cs, N) :-
+    append(H, [Hc], Cs), memberchk(Hc, [0'h, 0'H]), H = [F|_], code_type(F, digit),
+    maplist([D]>>code_type(D, xdigit(_)), H), atom_codes(A, H), atom_concat('0x', A, X), atom_number(X, N).
+
 qchars([0''|Cs]) --> "'", "'", !, qchars(Cs).  % '' escaped quote
 qchars([C|Cs]) --> [C], { C \= 0'' }, !, qchars(Cs).
 qchars([]) --> [].

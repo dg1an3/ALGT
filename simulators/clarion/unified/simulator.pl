@@ -159,11 +159,14 @@ init_globals([group_init(Name, Field, Value)|Rest], StateIn, StateOut) :-
     init_globals(Rest, State1, StateOut).
 init_globals([queue(Name, Fields)|Rest], StateIn, StateOut) :-
     init_globals([queue(Name, '', Fields)|Rest], StateIn, StateOut).
-init_globals([queue(Name, Prefix, Fields)|Rest], StateIn, StateOut) :-
+init_globals([queue(Name, Prefix, Fields0)|Rest], StateIn, StateOut) :-
+    resolve_like_fields(Fields0, StateIn, Fields, Groups),
     create_empty_buffer(Fields, Buffer),
     FileState = file_state(Name, Prefix, [], Fields, [], Buffer, -1, true),
     set_file_state(Name, FileState, StateIn, State1),
-    init_globals(Rest, State1, StateOut).
+    % groups a LIKE expanded, recorded as a FILE's record groups are
+    ( Groups == [] -> State2 = State1 ; bind_raw(file_groups(Name), Groups, State1, State2) ),
+    init_globals(Rest, State2, StateOut).
 % Global object (its CLASS is declared earlier in the module)
 init_globals([instance_global(Name, ClassName)|Rest], StateIn, StateOut) :-
     create_instance(ClassName, StateIn, Instance),
@@ -198,7 +201,8 @@ control_equate_name(check(_, _, equate(Name)), Name).
 control_equate_name(check(_, _, var(Name)), Name).
 control_equate_name(entry(_, _, var(Name)), Name).
 
-init_group(Name, Prefix, Fields, StateIn, StateOut) :-
+init_group(Name, Prefix, Fields0, StateIn, StateOut) :-
+    resolve_like_fields(Fields0, StateIn, Fields, _),
     create_group_value(Fields, GroupValue),
     set_var(Name, group_val(Prefix, Fields, GroupValue), StateIn, State1),
     % Also register prefix -> group name mapping if prefix is non-empty
@@ -236,6 +240,36 @@ like_field_type(Ref, S, Type, Size) :-
     field_index(F, Fields, I),
     nth0(I, Fields, field(_, Type, Size)).
 
+%% resolve_like_fields(+Fields, +State, -Resolved, -Groups)
+% A QUEUE or GROUP field declared LIKE(Ref) takes Ref's layout. A GROUP of a
+% FILE record (LIKE(PRE:Group)) or a whole record or group becomes its
+% fields, flattened as record groups are, so Name.Sub reaches them by the
+% last component; Groups lists each such field as Name-LeafNames. A field
+% takes the referenced field's type, so values are coerced as Ref's are. A
+% Ref that is not declared yet is left as it was.
+resolve_like_fields([], _, [], []).
+resolve_like_fields([field(N, like(Ref, _), _)|Fs], S, Out, Groups) :-
+    like_layout(Ref, S, Layout), !,
+    (   Layout = fields(Sub)
+    ->  append(Sub, Rest, Out),
+        findall(L, member(field(L, _, _), Sub), Leaves), Groups = [N-Leaves|Gs]
+    ;   Layout = type(T, Sz), Out = [field(N, T, Sz)|Rest], Groups = Gs
+    ),
+    resolve_like_fields(Fs, S, Rest, Gs).
+resolve_like_fields([F|Fs], S, [F|Rest], Gs) :-
+    resolve_like_fields(Fs, S, Rest, Gs).
+
+like_layout(Ref, S, fields(Sub)) :-
+    parse_prefixed_name(Ref, Prefix, G),
+    find_file_by_prefix(Prefix, S, file_state(File, _, _, FFields, _, _, _, _)),
+    get_vars(S, Vars), memberchk(var(file_groups(File), Groups), Vars),
+    member(G0-Names, Groups), same_name(G0, G), !,
+    findall(F, ( member(Nm, Names), field_index(Nm, FFields, I), nth0(I, FFields, F) ), Sub).
+like_layout(Ref, S, type(T, Sz)) :-
+    like_field_type(Ref, S, T, Sz), !.
+like_layout(Ref, S, fields(Sub)) :-
+    like_fields(Ref, S, Sub).
+
 create_group_value([], []).
 create_group_value([field(_, Type, Size)|Rest], [Value|Values]) :-
     default_value(Type, Size, Value),
@@ -252,7 +286,9 @@ init_file(Name, Attrs, Contents, StateIn, StateOut) :-
     ( member(name(FileName), Attrs) -> set_var(file_name(Name), FileName, State1, State2) ; State2 = State1 ),
     set_var(file_driver(Name), Driver, State2, State3),
     ( memberchk(groups(Groups), Attrs) -> true ; Groups = [] ),
-    bind_raw(file_groups(Name), Groups, State3, StateOut).
+    bind_raw(file_groups(Name), Groups, State3, State4),
+    % file_columns(Name): [Field-Column] for the fields declared with NAME('Column')
+    ( memberchk(columns(Cols), Attrs) -> bind_raw(file_columns(Name), Cols, State4, StateOut) ; StateOut = State4 ).
 
 extract_keys([], []).
 extract_keys([key(KeyName, KeyFields, Attrs)|Rest],
@@ -1071,15 +1107,9 @@ leave_frame(CallState, Inner, StateOut) :-
     vars_assoc(Shadowed, ShadowAssoc),
     % Names the callee made up itself are dropped. (Not findall/3: it would
     % copy every array on every return.)
-    foldl([var(Key, _), G0, G]>>
-          (   ( key_in(Key, InnerKeys)
-              -> get_assoc(Key, ShadowAssoc, Value)
-              ;  get_assoc(Key, InnerAssoc, Value)
-              )
-          ->  G = [var(Key, Value)|G0]
-          ;   G = G0
-          ),
-          GlobalsBefore, [], GlobalsRev),
+    % A helper, not a yall lambda: a lambda is copied on every call, and this
+    % one would carry both assocs, i.e. every variable's value.
+    foldl(keep_global(InnerKeys, ShadowAssoc, InnerAssoc), GlobalsBefore, [], GlobalsRev),
     reverse(GlobalsRev, Globals),
     CallerFrame = frame(CallerKeys, Locals),
     ( CallerKeys == none
@@ -1090,6 +1120,15 @@ leave_frame(CallState, Inner, StateOut) :-
     CallState = state(_, Procs, _, _, _, _, Self, UI, Cont),
     Inner = state(_, _, Out, Files, Err, Classes, _, _, _),
     StateOut = state(Vars, Procs, Out, Files, Err, Classes, Self, UI, Cont).
+
+keep_global(InnerKeys, ShadowAssoc, InnerAssoc, var(Key, _), G0, G) :-
+    (   ( key_in(Key, InnerKeys)
+        -> get_assoc(Key, ShadowAssoc, Value)
+        ;  get_assoc(Key, InnerAssoc, Value)
+        )
+    ->  G = [var(Key, Value)|G0]
+    ;   G = G0
+    ).
 
 % frame_globals(+State, -frame(Keys, LocalVars), -Globals)
 frame_globals(State, frame(Keys, Locals), Globals) :-
@@ -1121,7 +1160,9 @@ key_in(Key, Keys) :- memberchk(Key, Keys).
 
 vars_assoc(Vars, Assoc) :-
     empty_assoc(Empty),
-    foldl([var(K, V), A0, A]>>put_assoc(K, A0, V, A), Vars, Empty, Assoc).
+    foldl(put_var_assoc, Vars, Empty, Assoc).
+
+put_var_assoc(var(K, V), A0, A) :- put_assoc(K, A0, V, A).
 
 replace_vars(Vars, state(_, Procs, Out, Files, Err, Classes, Self, UI, Cont),
                    state(Vars, Procs, Out, Files, Err, Classes, Self, UI, Cont)).

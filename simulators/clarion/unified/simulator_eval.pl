@@ -189,6 +189,10 @@ eval_binop('OR', L, R, Result) :-
     ( (is_truthy(L) ; is_truthy(R)) -> Result = 1 ; Result = 0 ).
 eval_binop(or, L, R, Result) :-
     ( (is_truthy(L) ; is_truthy(R)) -> Result = 1 ; Result = 0 ).
+% XOR: true when exactly one operand is true; same precedence as OR
+eval_binop(Op, L, R, Result) :- memberchk(Op, ['XOR', xor]), !,
+    ( is_truthy(L) -> TL = 1 ; TL = 0 ), ( is_truthy(R) -> TR = 1 ; TR = 0 ),
+    Result is TL xor TR.
 
 %% short_circuit(+Op, +LeftValue, -Result)
 % Clarion evaluates the right operand of AND/OR only if it can affect the

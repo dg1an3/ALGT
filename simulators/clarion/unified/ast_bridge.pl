@@ -128,6 +128,8 @@ bridge_file_attr_list([driver(D)|Rest], [driver(D)|BRest]) :-
     bridge_file_attr_list(Rest, BRest).
 bridge_file_attr_list([name(N)|Rest], [name(N)|BRest]) :-
     bridge_file_attr_list(Rest, BRest).
+bridge_file_attr_list([columns(C)|Rest], [columns(C)|BRest]) :-
+    bridge_file_attr_list(Rest, BRest).
 bridge_file_attr_list([owner(O)|Rest], [owner(O)|BRest]) :-
     bridge_file_attr_list(Rest, BRest).
 bridge_file_attr_list([create|Rest], [create|BRest]) :-
@@ -665,6 +667,7 @@ bridge_expr(gte(A, B), binop('>=', BA, BB)) :- !, bridge_expr(A, BA), bridge_exp
 % Logical operators
 bridge_expr(and(A, B), binop(and, BA, BB)) :- !, bridge_expr(A, BA), bridge_expr(B, BB).
 bridge_expr(or(A, B), binop(or, BA, BB)) :- !, bridge_expr(A, BA), bridge_expr(B, BB).
+bridge_expr(xor(A, B), binop(xor, BA, BB)) :- !, bridge_expr(A, BA), bridge_expr(B, BB).
 bridge_expr(not(A), not(BA)) :- !, bridge_expr(A, BA).
 
 % String concatenation

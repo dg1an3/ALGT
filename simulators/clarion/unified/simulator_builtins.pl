@@ -941,16 +941,19 @@ sort_key_spec(Fields, neg(Key), Spec) :- !,
     sort_key_spec(Fields, Key, Spec0),
     ( Spec0 = asc(I) -> Spec = desc(I) ; Spec = none ).
 sort_key_spec(Fields, Key, Spec) :-
-    ( Key = var(QualifiedName) ->
-        ( parse_prefixed_name(QualifiedName, _, FieldName0) -> true ; FieldName0 = QualifiedName )
-    ; FieldName0 = Key
+    % A PRE may itself hold colons (PRE(M:Q) gives M:Q:Field), so try each way of
+    % splitting the name, then the whole name
+    (   Key = var(QualifiedName)
+    ->  findall(F, parse_prefixed_name(QualifiedName, _, F), Fs), append(Fs, [QualifiedName], Cands)
+    ;   Cands = [Key]
     ),
-    % group members are stored under their own name; accept Group.Member by trying the last segment too
-    ( sort_field_index(Fields, FieldName0, Idx) -> Spec = asc(Idx)
-    ; atomic(FieldName0), atomic_list_concat(Parts, '.', FieldName0), last(Parts, Last),
-      sort_field_index(Fields, Last, Idx) -> Spec = asc(Idx)
-    ; Spec = none
-    ).
+    ( member(C, Cands), key_field_index(Fields, C, Idx) -> Spec = asc(Idx) ; Spec = none ).
+
+% group members are stored under their own name; accept Group.Member by trying the last segment too
+key_field_index(Fields, Name, Idx) :- sort_field_index(Fields, Name, Idx), !.
+key_field_index(Fields, Name, Idx) :-
+    atomic(Name), atomic_list_concat(Parts, '.', Name), last(Parts, Last),
+    sort_field_index(Fields, Last, Idx).
 
 sort_field_index(Fields, Name, Idx) :- nth0(Idx, Fields, field(Name, _, _)), !.
 
@@ -1006,6 +1009,8 @@ builtin_call('SELECT', [ControlRef, IndexExpr], StateIn, StateOut, none) :-
 builtin_call('BEEP', [], StateIn, StateIn, none).
 
 % DISPLAY - Refresh window display (no-op for non-GUI)
+% SETCURSOR([cursor]): the mouse cursor shape; nothing to simulate
+builtin_call('SETCURSOR', _, StateIn, StateIn, none).
 builtin_call('DISPLAY', [], StateIn, StateIn, none).
 % DISPLAY(control) and DISPLAY(first, last) - redraw controls (no-op headless)
 builtin_call('DISPLAY', [_], StateIn, StateIn, none).
