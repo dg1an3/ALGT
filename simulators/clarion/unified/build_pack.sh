@@ -14,10 +14,14 @@ fi
 
 mkdir -p dist
 out="dist/clarion_sim-${version}.tgz"
-git archive --format=tgz --prefix="clarion_sim-${version}/" -o "$out" "HEAD:$(git rev-parse --show-prefix | sed 's,/$,,')"
+sub=$(git rev-parse --show-prefix); sub=${sub%/}
+# run from the repo root: inside a subdirectory git archive filters by cwd and yields nothing
+git -C "$(git rev-parse --show-toplevel)" archive --format=tgz --prefix="clarion_sim-${version}/" \
+  -o "$PWD/$out" "HEAD:${sub}"
 echo "built $out"
 
 if [ "${1:-}" = "--verify" ]; then
   tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
-  swipl -g "attach_packs('$tmp'),pack_install('$PWD/$out',[interactive(false),package_directory('$tmp')]),use_module(library(clarion_sim)),writeln(verified),halt" 2>&1 | tail -1
+  swipl -g "attach_packs('$tmp'),pack_install('$PWD/$out',[interactive(false),package_directory('$tmp')]),halt" >/dev/null 2>&1
+  swipl -g "attach_packs('$tmp'),use_module(library(clarion_sim)),writeln(verified),halt" 2>&1 | tail -1
 fi
