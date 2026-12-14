@@ -1,0 +1,5 @@
+# Left out of the pack archive built by build_pack.sh (git archive)
+.gitattributes export-ignore
+.gitignore export-ignore
+CLAUDE.md export-ignore
+dll_standin/ export-ignore

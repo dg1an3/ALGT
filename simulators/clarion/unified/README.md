@@ -169,3 +169,9 @@ The execution DAG can be exported for machine learning pipelines:
 ?- generate_gnn_vae_package([Graph1, Graph2, ...], Files).
 % Files = ['traces.json'-DatasetJson, 'gnn_vae.py'-VAECode]
 ```
+
+## License
+
+This directory, published as the SWI-Prolog pack `clarion_sim`, is released
+under the MIT License: see [LICENSE](LICENSE). The rest of the ALGT repository
+keeps the license in the repository root.
