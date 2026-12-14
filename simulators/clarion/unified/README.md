@@ -8,6 +8,20 @@ SWI-Prolog simulator that parses and executes Clarion 4GL source files. Combines
 swipl -g "main,halt" -t "halt(1)" test_unified.pl
 ```
 
+## Install as a SWI-Prolog pack
+
+```prolog
+?- pack_install(clarion_sim).      % or a git/archive URL once published
+?- use_module(library(clarion_sim)).
+?- clarion_sim_source_dir(D).      % where the readable .pl/.lgt sources live
+```
+
+The pack is installed as plain source under `~/.local/share/swi-prolog/pack/clarion_sim/`,
+so every module listed below can be read directly. `prolog/clarion_sim.pl` is the entry
+point and re-exports `clarion.pl`. Requires SWI-Prolog 9+ and the `logtalk` pack.
+A pack must sit at the root of its git repo or archive, so publishing from the ALGT
+monorepo needs a split-out repo (e.g. `git subtree split`) or a release archive.
+
 ## Module Overview
 
 ### Core Pipeline
