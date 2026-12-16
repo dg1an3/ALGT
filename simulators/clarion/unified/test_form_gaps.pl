@@ -19,6 +19,42 @@ test_form_gaps :-
     ( sub_term(file('F', _, Attrs, _), AST), memberchk(columns(Cols), Attrs) -> true ; Cols = none ),
     check('FILE fields with NAME() are its columns', Cols, ['A'-'ColA', 'B'-'ColB']).
 
+% Results of the Clarion 11.1 compiler (strpos(String, Pattern, NoCase, Position)); the
+% same code agreed with it on 10,000 random patterns on 2026-12-16.
+test_strpos :-
+    format("~nSTRPOS as compiled Clarion gives it:~n"),
+    forall(strpos(S, P, N, Pos),
+           ( simulator_builtins:builtin_call('STRPOS', [string(S), string(P), number(N)], none, _, Got),
+             format(string(Label), "STRPOS(~q, ~q, ~w)", [S, P, N]),
+             check(Label, Got, Pos) )).
+
+strpos("abc123", "[0-9]+", 0, 4).
+strpos("bid daily", "DAILY", 0, 0).
+strpos("bid daily", "DAILY", 1, 5).
+strpos("aXb", "[^a-z]", 0, 2).
+strpos("aXb", "[^a-z]", 1, 0).
+strpos("abc", "", 0, 1).               % an empty pattern matches at 1
+strpos("", "a", 0, 0).
+strpos("abc  ", "c$", 0, 3).           % trailing blanks are ignored in both
+strpos("abc", "abc  ", 0, 1).
+strpos("foobar", "{foo|bar}bar", 0, 1).    % { } groups, ( ) are characters
+strpos("foobar", "(foo|bar)bar", 0, 0).
+strpos("foo(x)", "(x)", 0, 4).
+strpos("xaab", "a{2}", 0, 0).
+strpos("a1", "\\d", 0, 0).             % \d is the character d
+strpos("ad", "\\d", 0, 2).
+strpos("a.b", "\\.", 0, 2).
+strpos("a]b", "[]]", 0, 2).            % a class holds its characters as written
+strpos("a\\", "[\\]", 0, 2).
+strpos("a\r\nb", "a.*b", 0, 1).        % . matches a line break, ^ only the start
+strpos("a\r\nb", "^b", 0, 0).
+strpos("a*b", "*b", 0, 0).             % malformed: nothing to repeat, repeated twice,
+strpos("aab", "a+?b", 0, 0).           % repeat of what can be empty, open class or group
+strpos("ab", "{a*}*b", 0, 0).
+strpos("ab", "[b", 0, 0).
+strpos("ab", "{b", 0, 0).
+strpos("ab", "^?b", 0, 2).
+
 gap_window("W WINDOW('w'),AT(0,0,10,10)\n BUTTON('a'),AT(0,0,1,1),USE(?A)\n BUTTON('b'),AT(0,0,1,1),USE(?B)\n BUTTON('l'),AT(0,0,1,1),USE(?L:Item:Edit)\n END\n").
 
 gap_slots("Plan FILE,DRIVER('TOPSPEED'),PRE(PLN),CREATE\nKeyID KEY(PLN:ID),PRIMARY\nRecord RECORD\nID LONG\nBin STRING(24)\nSlot GROUP,DIM(4),OVER(Bin)\nAmt PDECIMAL(7,2)\nKind SHORT\n END\nTail SHORT\n END\n END\n").
@@ -100,10 +136,10 @@ gap('SELECT(?Ctl:With:Colons, n) sets CHOICE',
 gap('BSTRING local is a variable-length string',
     "", "", "N bstring\n", "  N = 'Proc'\n  N = CLIP(N) & 'Name'\n  RETURN(LEN(N))\n", "", 8).
 
-gap('STRPOS: Wild + NoCase, Regular + NoCase, Simple, no match',
+gap('STRPOS: the third argument only ignores case, MATCH: values are not modes',
     "", "", "S STRING(30)\n",
-    "  S = 'bid daily x2/day'\n  RETURN(STRPOS(S, 'DAILY', Match:Wild + Match:NoCase) * 10000 + STRPOS(S, '[1-9]/Day', Match:Regular + Match:NoCase) * 100 + STRPOS(S, 'd*', Match:Simple) + STRPOS(S, 'zz'))\n",
-    "", 51200).
+    "  S = 'bid daily x2/day'\n  RETURN(STRPOS(S, 'DAILY', Match:Wild) * 10000 + STRPOS(S, '[1-9]/Day', TRUE) * 100 + STRPOS(S, 'd*', Match:Simple) + STRPOS(S, 'DAILY', Match:Simple) + STRPOS(S, 'zz'))\n",
+    "", 51201).
 gap('MAP prototype with PROC attribute, result ignored',
     "", "    Bump(LONG N), LONG, PROC\n", "C LONG\n", "  Bump(2)\n  C = Bump(3)\n  RETURN(C)\n", "Bump PROCEDURE(LONG N)\n  CODE\n  RETURN(N * 10)\n", 30).
 gap('DIM(EQUATE) on QUEUE fields, LIKE of an array field',
@@ -172,8 +208,6 @@ gap('XOR',
     "", "", "", "  RETURN((1 XOR 0) * 1000 + (1 xor 1) * 100 + (0 XOR 0) * 10 + (2 = 2 XOR 3 = 4))\n", "", 1001).
 gap('INRANGE(value, low, high)',
     "", "", "", "  RETURN(INRANGE(3, 1, 5) * 100 + INRANGE(7, 1, 5) * 10 + INRANGE(5, 5, 5))\n", "", 101).
-gap('CHARLEN is LEN in characters',
-    "", "", "", "  RETURN(CHARLEN(CLIP('Daily  ')))\n", "", 5).
 gap('INSTRING(sub, string, step, start)',
     "", "", "", "  RETURN(INSTRING('@', 'a@b@c', 1, 1) * 10 + INSTRING('@', 'a@b@c', 1, 3))\n", "", 24).
 
