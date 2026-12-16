@@ -22,10 +22,11 @@ echo "built $out"
 
 if [ "${1:-}" = "--verify" ]; then
   tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
-  swipl -g "attach_packs('$tmp'),pack_install('$PWD/$out',[interactive(false),package_directory('$tmp')]),halt" -t "halt(1)" >"$tmp.log" 2>&1 \
-    || { cat "$tmp.log" >&2; rm -f "$tmp.log"; echo "install failed" >&2; exit 1; }
-  rm -f "$tmp.log"
-  # Load the installed copy and run a procedure with it. Loading alone proves nothing:
+  # Unpack it as an installed pack. Not with pack_install: that would download the
+  # latest logtalk again, and could install into the user's own pack directory.
+  tar xzf "$out" -C "$tmp"
+  mv "$tmp/clarion_sim-${version}" "$tmp/clarion_sim"
+  # Load the unpacked copy and run a procedure with it. Loading alone proves nothing:
   # swipl reports load errors and carries on, with exit status 0.
   cat > "$tmp/check.pl" <<'EOF'
 check(Tmp) :-
@@ -40,6 +41,6 @@ same_file_prefix(Tmp, Dir) :-
     file_directory_name(D, Parent), same_file(T, Parent).
 EOF
   swipl --on-error=status -g "check('$tmp'),halt" -t "halt(1)" "$tmp/check.pl" >"$tmp/check.log" 2>&1 \
-    || { tail -30 "$tmp/check.log" >&2; echo "the installed pack does not work" >&2; exit 1; }
+    || { tail -30 "$tmp/check.log" >&2; echo "the pack does not work" >&2; exit 1; }
   echo verified
 fi
