@@ -17,6 +17,7 @@ compiled binary.
 | Simulator | Target language | Notes |
 |---|---|---|
 | `clarion/unified/` | Clarion 4GL | The flagship simulator — DCG parser + pluggable storage/UI |
+| `clarion/lts/` | Clarion 4GL | Forms and DLL logic as labeled transition systems, checked against the unified simulator |
 | `clarion/erlog_sim/` | Clarion 4GL | Erlang-based experiment |
 | `pascal/unified/` | Object Pascal / Lazarus | The MUZAQ front end |
 | `c34gl/` | C3/4GL variant | Prolog + web interface |

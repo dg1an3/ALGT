@@ -53,6 +53,10 @@ jobs:
         working-directory: simulators/clarion/unified
         run: python3 check_example_coverage.py
 
+      - name: Check the LTS examples against their Clarion sources
+        working-directory: simulators/clarion/lts
+        run: swipl -g "main,halt" -t "halt(1)" test_lts.pl
+
       - name: Run project DLL tests against the simulator
         working-directory: simulators/clarion/unified/dll_standin
         run: |
