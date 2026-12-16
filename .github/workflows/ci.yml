@@ -19,17 +19,12 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Install SWI-Prolog + SQLite ODBC driver
+      - name: Install SWI-Prolog, Logtalk and the SQLite ODBC driver
         # swi-prolog-odbc provides library(odbc); libsqliteodbc registers the
         # "SQLite3" driver in odbcinst.ini. The ODBC storage tests need both.
-        run: |
-          sudo apt-get update -q
-          sudo apt-get install -y -q swi-prolog swi-prolog-odbc libsqliteodbc
-
-      - name: Install Logtalk (SWI-Prolog pack)
-        # storage_backend.pl / ui_backend.pl load library(logtalk), which is
-        # provided by the SWI-Prolog "logtalk" pack (same as local dev setup).
-        uses: ./.github/actions/install-logtalk
+        uses: ./.github/actions/install-swi-prolog
+        with:
+          packages: swi-prolog-odbc libsqliteodbc
 
       - name: Verify SWI-Prolog + Logtalk + ODBC
         run: |

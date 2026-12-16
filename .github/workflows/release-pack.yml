@@ -45,13 +45,8 @@ jobs:
             exit 1
           fi
 
-      - name: Install SWI-Prolog
-        run: |
-          sudo apt-get update -q
-          sudo apt-get install -y -q swi-prolog
-
-      - name: Install Logtalk (SWI-Prolog pack)
-        uses: ./.github/actions/install-logtalk
+      - name: Install SWI-Prolog and Logtalk
+        uses: ./.github/actions/install-swi-prolog
 
       - name: Build the archive, then install and load it
         run: ./build_pack.sh --verify
