@@ -19,8 +19,14 @@ swipl -g "main,halt" -t "halt(1)" test_unified.pl
 The pack is installed as plain source under `~/.local/share/swi-prolog/pack/clarion_sim/`,
 so every module listed below can be read directly. `prolog/clarion_sim.pl` is the entry
 point and re-exports `clarion.pl`. Requires SWI-Prolog 9+ and the `logtalk` pack.
-A pack must sit at the root of its git repo or archive, so publishing from the ALGT
-monorepo needs a split-out repo (e.g. `git subtree split`) or a release archive.
+A pack must sit at the root of its git repo or archive, so the ALGT monorepo
+publishes it as a release archive.
+
+To release a version: set it in `pack.pl`, merge to main, and push the tag
+`clarion_sim-<version>` on main. `.github/workflows/release-pack.yml` tests it and attaches
+the archive to a GitHub release; the run's summary has the `pack_publish/2` commands that
+then register it with SWI-Prolog. A registered version cannot be replaced, so a fix needs
+a new version number.
 
 ## Module Overview
 
