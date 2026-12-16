@@ -54,7 +54,7 @@ jobs:
         working-directory: simulators/clarion/lts
         run: swipl -g "main,halt" -t "halt(1)" test_lts.pl
         
-      - name: Build the clarion_sim pack, then install and run it
+      - name: Build the clarion_sim pack, then unpack and run it
         working-directory: simulators/clarion/unified
         run: ./build_pack.sh --verify
 

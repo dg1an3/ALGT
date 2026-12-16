@@ -48,7 +48,7 @@ jobs:
       - name: Install SWI-Prolog and Logtalk
         uses: ./.github/actions/install-swi-prolog
 
-      - name: Build the archive, then install and load it
+      - name: Build the archive, then unpack and run it
         run: ./build_pack.sh --verify
 
       - name: Create the release
