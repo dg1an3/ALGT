@@ -8,6 +8,26 @@ SWI-Prolog simulator that parses and executes Clarion 4GL source files. Combines
 swipl -g "main,halt" -t "halt(1)" test_unified.pl
 ```
 
+## Install as a SWI-Prolog pack
+
+```prolog
+?- pack_install(clarion_sim).      % or a git/archive URL once published
+?- use_module(library(clarion_sim)).
+?- clarion_sim_source_dir(D).      % where the readable .pl/.lgt sources live
+```
+
+The pack is installed as plain source under `~/.local/share/swi-prolog/pack/clarion_sim/`,
+so every module listed below can be read directly. `prolog/clarion_sim.pl` is the entry
+point and re-exports `clarion.pl`. Requires SWI-Prolog 9+ and the `logtalk` pack.
+A pack must sit at the root of its git repo or archive, so the ALGT monorepo
+publishes it as a release archive.
+
+To release a version: set it in `pack.pl`, merge to main, and push the tag
+`clarion_sim-<version>` on main. `.github/workflows/release-pack.yml` tests it and attaches
+the archive to a GitHub release; the run's summary has the `pack_publish/2` commands that
+then register it with SWI-Prolog. A registered version cannot be replaced, so a fix needs
+a new version number.
+
 ## Module Overview
 
 ### Core Pipeline
@@ -155,3 +175,18 @@ The execution DAG can be exported for machine learning pipelines:
 ?- generate_gnn_vae_package([Graph1, Graph2, ...], Files).
 % Files = ['traces.json'-DatasetJson, 'gnn_vae.py'-VAECode]
 ```
+
+## License
+
+This directory, published as the SWI-Prolog pack `clarion_sim`, is released
+under the MIT License: see [LICENSE](LICENSE). The rest of the ALGT repository
+keeps the license in the repository root.
+
+### Authorship of earlier commits
+
+Some of this code was committed under the GitHub account `DLaneAtElekta`, in
+part with the email address `derek.lane@elekta.com`. That is a personal account
+created by Derek G Lane and later associated with the Elekta organization on
+GitHub. Derek states that this was personal-time work on a personal computer,
+where git's email setting had inadvertently been set to a work address. The
+commit history is left as it was recorded.

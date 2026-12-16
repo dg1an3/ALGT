@@ -31,6 +31,14 @@ resultBuf    STRING(20)    ! buffer for ResultToText
 
 MODEM_NAME   EQUATE('E250 MODEM')
 MAX_RETRIES  EQUATE(9)
+CRLF         EQUATE('<13,10>')         ! the modem frames its text responses with it
+TOLL_RATE    EQUATE(0.37)              ! long-distance charge per minute, dollars
+
+! 8250 UART modem status register bits
+MSR:CTS      EQUATE(00010000b)         ! clear to send
+MSR:DSR      EQUATE(00100000b)         ! data set ready
+MSR:DCD      EQUATE(10000000b)         ! carrier detect
+
 DialPrefix   STRING('ATDT')            ! Hayes tone-dial command
 RedialResults LONG,DIM(MAX_RETRIES)    ! result code of each redial attempt
 
@@ -70,6 +78,10 @@ TryAgain       PROCEDURE,LONG
     MLTransferMsAt(LONG bytes, LONG baud),LONG,C,NAME('MLTransferMsAt'),EXPORT
     MLDialWithRetry(LONG maxTries),LONG,C,NAME('MLDialWithRetry'),EXPORT
     MLGetRedialResult(LONG attempt),LONG,C,NAME('MLGetRedialResult'),EXPORT
+    MLResponseBaud(*CSTRING response),LONG,C,NAME('MLResponseBaud'),EXPORT
+    MLLineState(LONG msr),LONG,C,NAME('MLLineState'),EXPORT
+    MLHeaderWord(*CSTRING header, LONG n),LONG,C,NAME('MLHeaderWord'),EXPORT
+    MLCallCents(LONG seconds),LONG,C,NAME('MLCallCents'),EXPORT
     TransferMs(LONG bytes, <LONG baud>),LONG,PRIVATE
   END
 
@@ -370,3 +382,57 @@ MLGetRedialResult PROCEDURE(LONG attempt)
   CODE
   IF attempt < 1 OR attempt > MAX_RETRIES THEN RETURN -1.
   RETURN RedialResults[attempt]
+
+
+! -----------------------------------------------------------------
+! MLResponseBaud — line rate in a Hayes text response
+! The modem sends CR LF, the text, CR LF. A bare CONNECT is 300 baud;
+! 0 for a response that is not a connection.
+! -----------------------------------------------------------------
+MLResponseBaud    PROCEDURE(*CSTRING response)
+First   LONG
+Stop    LONG
+  CODE
+  IF STRPOS(response, 'connect', Match:Simple + Match:NoCase) = 0 THEN RETURN 0.
+  First = STRPOS(response, '[0-9]+')
+  IF First = 0 THEN RETURN 300.
+  Stop = INSTRING(CRLF, response, 1, First)
+  IF Stop = 0 THEN Stop = LEN(response) + 1.
+  RETURN DEFORMAT(SUB(response, First, Stop - First), @n5)
+
+
+! -----------------------------------------------------------------
+! MLLineState — read the modem status register
+! Returns 0 = modem not ready, 1 = ready, 2 = ready with carrier
+! -----------------------------------------------------------------
+MLLineState       PROCEDURE(LONG msr)
+Ready   LONG
+  CODE
+  Ready = BOR(MSR:CTS, MSR:DSR)
+  IF BAND(msr, Ready) <> Ready THEN RETURN 0.
+  RETURN CHOOSE(BAND(msr, MSR:DCD) <> 0, 2, 1)
+
+
+! -----------------------------------------------------------------
+! MLHeaderWord — n-th 16-bit word of a picture header, low byte first
+! (the terminal's 8086 read the header as an array of words). The
+! header is padded with blanks to 16 bytes; -1 for a bad word number.
+! -----------------------------------------------------------------
+MLHeaderWord      PROCEDURE(*CSTRING header, LONG n)
+Buf     STRING(16)
+Words   SHORT,DIM(8),OVER(Buf)
+  CODE
+  IF NOT INRANGE(n, 1, MAXIMUM(Words, 1)) THEN RETURN -1.
+  Buf = header
+  RETURN Words[n]
+
+
+! -----------------------------------------------------------------
+! MLCallCents — long-distance charge for a call, to the nearest cent
+! -----------------------------------------------------------------
+MLCallCents       PROCEDURE(LONG seconds)
+Cost    DECIMAL(7,2)
+  CODE
+  IF seconds <= 0 THEN RETURN 0.
+  Cost = seconds * TOLL_RATE / 60
+  RETURN Cost * 100

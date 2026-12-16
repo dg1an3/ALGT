@@ -165,6 +165,46 @@ def test_count_and_icd_category():
     print("PASSED")
 
 
+def test_code_and_stage_checks():
+    print("Test: Code, stage, description and age checks...", end=" ")
+    with DiagnosisStore() as store:
+        assert store.icd_check_number('C50.9') == 3
+        assert store.icd_check_number('  c50.9') == 3
+        assert store.icd_check_number('C05.9') == 8
+        assert store.stage_digit('T2a') == 2
+        assert store.stage_digit('pn1') == 1
+        assert store.stage_digit('Tis') == -1
+        assert store.stage_digit('IIA4') == -1
+        assert store.description_lines('') == 0
+        assert store.description_lines('Breast cancer') == 1
+        assert store.description_lines('Breast cancer\r\nleft\r\nupper outer') == 3
+        assert store.age_at(date(1960, 6, 15), date(2025, 6, 14)) == 64
+        assert store.age_at(date(1960, 6, 15), date(2025, 6, 15)) == 65
+        assert store.age_at(date(1960, 2, 29), date(2025, 2, 28)) == 64
+        assert store.age_at(date(2025, 6, 15), date(1960, 6, 15)) == -1
+    print("PASSED")
+
+
+def test_amend():
+    print("Test: Amend an approved diagnosis...", end=" ")
+    with DiagnosisStore() as store:
+        rid = store.create(patient_id=5000, icd_code='C50.9', description='Breast cancer', t_stage='T2')
+        try:
+            store.amend(rid)
+            assert False, "Should have raised DiagnosisStoreError"
+        except DiagnosisStoreError as e:
+            assert e.code == -3
+        store.approve(rid, 'Dr. Smith')
+        new = store.amend(rid)
+        assert new == rid + 1
+        draft, old = store.get(new), store.get(rid)
+        assert draft.status == DiagnosisStatus.DRAFT
+        assert (draft.patient_id, draft.icd_code, draft.t_stage) == (5000, 'C50.9', 'T2')
+        assert draft.approved_by == '' and draft.approved_date is None
+        assert old.status == DiagnosisStatus.APPROVED and old.approved_by == 'Dr. Smith'
+    print("PASSED")
+
+
 if __name__ == '__main__':
     # Change to script directory so TPS files are created there
     os.chdir(os.path.dirname(os.path.abspath(__file__)))
@@ -179,6 +219,8 @@ if __name__ == '__main__':
     test_list_by_patient()
     test_persistence_across_sessions()
     test_count_and_icd_category()
+    test_code_and_stage_checks()
+    test_amend()
 
     cleanup_tps()
     print("\nAll tests passed!")

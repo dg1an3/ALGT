@@ -5,6 +5,8 @@ on:
     branches: [main, 'feature/**']
   pull_request:
     branches: [main]
+  # release-pack.yml runs these tests before it publishes a release
+  workflow_call:
 
 jobs:
   prolog-simulator-tests:
@@ -27,7 +29,7 @@ jobs:
       - name: Install Logtalk (SWI-Prolog pack)
         # storage_backend.pl / ui_backend.pl load library(logtalk), which is
         # provided by the SWI-Prolog "logtalk" pack (same as local dev setup).
-        run: swipl -g "pack_install(logtalk,[interactive(false)]),halt" -t "halt(1)"
+        uses: ./.github/actions/install-logtalk
 
       - name: Verify SWI-Prolog + Logtalk + ODBC
         run: |
@@ -56,6 +58,10 @@ jobs:
       - name: Check the LTS examples against their Clarion sources
         working-directory: simulators/clarion/lts
         run: swipl -g "main,halt" -t "halt(1)" test_lts.pl
+        
+      - name: Build the clarion_sim pack, then install and run it
+        working-directory: simulators/clarion/unified
+        run: ./build_pack.sh --verify
 
       - name: Run project DLL tests against the simulator
         working-directory: simulators/clarion/unified/dll_standin

@@ -13,6 +13,11 @@
 
 :- set_prolog_flag(double_quotes, codes).
 :- use_module(library(option), [option/3]).
+:- use_module(library(occurs), [sub_term/2]).
+:- use_module(library(apply), [foldl/4]).
+:- use_module(library(yall)).
+:- use_module(clarion_overlay, [overlay_layout/3, type_byte_size/2]).
+
 :- use_module(library(dcg/basics), [string_without//2]).
 :- use_module(clarion_preproc, [preprocess_codes/4]).
 :- discontiguous top_decl_item//1.
@@ -94,8 +99,303 @@ parse_clarion(Source, AST, Options) :-
     option(defines(Defines), Options, []),
     option(include_dirs(IncDirs), Options, []),
     preprocess_codes(Codes0, Defines, IncDirs, Codes),
-    phrase(program(AST0), Codes),
-    resolve_constants(AST0, AST).
+    phrase(program(AST000), Codes),
+    strip_named(AST000, AST00),
+    resolve_type_aliases(AST00, AST0),
+    resolve_constants(AST0, AST1a),
+    expand_dim_fields(AST1a, AST1),
+    resolve_types(AST1, AST2),
+    resolve_overlays(AST2, AST).
+
+decl_bytes(global(N, T, _), N, B) :- type_size_bytes(T, B).
+decl_bytes(local(N, T, _), N, B) :- type_size_bytes(T, B).
+decl_bytes(field(N, T), N, B) :- type_size_bytes(T, B).
+decl_bytes(field(N, T, _), N, B) :- type_size_bytes(T, B).
+decl_bytes(array(N, T, Sz), N, B) :- integer(Sz), type_size_bytes(T, E), B is E * Sz.
+decl_bytes(dim_field(N, T, Sz, _), N, B) :- integer(Sz), type_size_bytes(T, E), B is E * Sz.
+% SIZE(PRE:Record) of a FILE: the sum of its fields (overlays take no bytes)
+decl_bytes(file(_, P, _, Fs), QN, B) :- atom(P), is_list(Fs), fields_bytes(Fs, B), atom_concat(P, ':Record', QN).
+% A field of a FILE or GROUP with a prefix, as PRE:Field
+decl_bytes(file(_, P, _, Fs), QN, B) :- prefixed_field_bytes(P, Fs, QN, B).
+decl_bytes(group(_, P, Fs), QN, B) :- atom(P), P \== none, prefixed_field_bytes(P, Fs, QN, B).
+
+fields_bytes(Fs, B) :- foldl(field_bytes, Fs, 0, B).
+field_bytes(F, B0, B) :-
+    (   F = named(G, _) -> field_bytes(G, B0, B)
+    ;   F = field(_, T) -> type_size_bytes(T, E), B is B0 + E
+    ;   F = field_init(_, T, _) -> type_size_bytes(T, E), B is B0 + E
+    ;   F = dim_field(_, T, D, none) -> integer(D), type_size_bytes(T, E), B is B0 + E * D
+    ;   F = dim_field(_, _, _, _) -> B = B0
+    ;   F = overlay_group(_, _, _, _) -> B = B0
+    ;   F = group(_, _, Sub) -> is_list(Sub), fields_bytes(Sub, S), B is B0 + S
+    ).
+
+prefixed_field_bytes(P, Fs, QN, B) :-
+    is_list(Fs), member(F, Fs),
+    (   decl_bytes(F, N, B) -> atomic_list_concat([P, ':', N], QN)
+    ;   F = group(_, none, Sub) -> prefixed_field_bytes(P, Sub, QN, B)
+    ).
+
+type_size_bytes(T, B) :- atom(T), memberchk(T-B, [byte-1, short-2, ushort-2, long-4, ulong-4, signed-4, unsigned-4,
+                                                   real-8, sreal-4, date-4, time-4]), !.
+type_size_bytes(T, B) :- compound(T), T =.. [F, N|_], integer(N),
+    ( memberchk(F, [string, cstring, pstring, bytes]) -> B = N
+    ; memberchk(F, [decimal, pdecimal]) -> B is N // 2 + 1 ).
+
+%% ==========================================================================
+%% Overlays
+%% ==========================================================================
+% A GROUP,DIM(n),OVER(x) in a record and an array declared OVER(x) take no
+% storage: they become overlay_decl(Name, Marker) (see clarion_overlay.pl),
+% declared next to the structure they belong to. A FILE's overlays become
+% globals. An overlay in a structure with PRE(P) is P:Name over P:x; without
+% a prefix, Label:Name over Label:x.
+
+resolve_overlays(program(Files0, Groups0, Globals0, Map, Procs0), program(Files, Groups, Globals, Map, Procs)) :-
+    findall(Key-Ovs, ( sub_term(T, program(Files0, Groups0, Globals0, Map, Procs0)), likeable_overlays(T, Key, Ovs) ), Table),
+    b_setval(clarion_like_overlays, Table),
+    overlay_decls(Files0, Files1),
+    overlay_decls(Groups0, Groups1),
+    overlay_decls(Globals0, Globals1),
+    partition(is_overlay_decl, Files1, FOvs, Files),
+    partition(is_overlay_decl, Groups1, GOvs, Groups),
+    append([Globals1, FOvs, GOvs], Globals),
+    overlay_term(Procs0, Procs).
+
+is_overlay_decl(overlay_decl(_, _)).
+
+% A declaration list: each structure is followed by the overlays taken out of it
+overlay_decls([], []).
+overlay_decls([D0|Ds0], Out) :-
+    (   strip_overlays(D0, D, Ovs) -> true
+    ;   like_overlays(D0, Ovs) -> D = D0
+    ;   D0 = over_array(N, T, Size, Base)
+    ->  type_byte_size(T, B), D = overlay_decl(N, overlay(Base, 0, B, Size, scalar(T))), Ovs = []
+    ;   overlay_term(D0, D), Ovs = []
+    ),
+    overlay_decls(Ds0, Rest),
+    append([D|Ovs], Rest, Out).
+
+overlay_term(T, T) :- \+ compound(T), !.
+overlay_term(L0, L) :- is_list(L0), !, overlay_decls(L0, L).
+overlay_term(T0, T) :- T0 =.. [F|As0], maplist(overlay_term, As0, As), T =.. [F|As].
+
+strip_overlays(file(N, P, A, Fs0), file(N, P, A, Fs), Ovs) :- strip_fields(Fs0, N, P, Fs, Ovs).
+strip_overlays(group(N, P, Fs0), group(N, P, Fs), Ovs) :- is_list(Fs0), strip_fields(Fs0, N, P, Fs, Ovs).
+strip_overlays(queue(N, Fs0), queue(N, Fs), Ovs) :- is_list(Fs0), strip_fields(Fs0, N, none, Fs, Ovs).
+strip_overlays(queue(N, P, Fs0), queue(N, P, Fs), Ovs) :- is_list(Fs0), strip_fields(Fs0, N, P, Fs, Ovs).
+
+strip_fields(Fs0, Label, P, Fs, Ovs) :-
+    ( nb_current(clarion_overlay_siblings, Old) -> true ; Old = [] ),
+    b_setval(clarion_overlay_siblings, Fs0),
+    strip_fields_(Fs0, Label, P, Fs, Ovs),
+    b_setval(clarion_overlay_siblings, Old).
+
+strip_fields_([], _, _, [], []).
+strip_fields_([F|Fs0], Label, P, Fs, Ovs) :-
+    (   F = overlay_group(N, Over, Dim, Sub)
+    ->  overlay_layout(Sub, Layout, Size),
+        overlay_fits(Label, P, N, Over, Size, Dim),
+        qualify(Label, P, N, QN), qualify(Label, P, Over, QOver),
+        Ovs = [overlay_decl(QN, overlay(QOver, 0, Size, Dim, Layout))|Ovs1], Fs = Fs1
+    ;   F = overlay_field(N, T, Dim, Over)
+    ->  clarion_overlay:type_byte_size(T, Size),
+        overlay_fits(Label, P, N, Over, Size, Dim),
+        qualify(Label, P, N, QN), qualify(Label, P, Over, QOver),
+        Ovs = [overlay_decl(QN, overlay(QOver, 0, Size, Dim, scalar(T)))|Ovs1], Fs = Fs1
+    ;   F = group(GN, GP, Sub0)
+    ->  strip_fields(Sub0, Label, P, Sub, SubOvs),
+        Fs = [group(GN, GP, Sub)|Fs1], append(SubOvs, Ovs1, Ovs)
+    ;   Fs = [F|Fs1], Ovs = Ovs1
+    ),
+    strip_fields_(Fs0, Label, P, Fs1, Ovs1).
+
+% The base is declared before the overlay; when it is a STRING in the same list,
+% the overlay must fit in it
+overlay_fits(Label, P, N, Over, Size, Dim) :-
+    nb_current(clarion_overlay_siblings, Sibs), upcase_atom(Over, U),
+    member(field(B, string(Len)), Sibs), upcase_atom(B, U), integer(Len), !,
+    Need is Size * Dim,
+    (   Need =< Len -> true
+    ;   qualify(Label, P, N, QN),
+        throw(error(overlay_too_big(QN, Need, Len), context(parse_clarion/2, 'The overlay needs more bytes than the STRING it is OVER')))
+    ).
+overlay_fits(_, _, _, _, _, _).
+
+% Name LIKE(PRE:Record)[,PRE(P)] / LIKE(Group): the overlays of the referenced
+% structure, as P:Name over P:x (Name:Name over Name:x without a PRE)
+like_overlays(like(Name, Ref, Attrs), Ovs) :- like_overlays_(Name, Ref, Attrs, Ovs).
+like_overlays(global(Name, like(Ref, Attrs), _), Ovs) :- like_overlays_(Name, Ref, Attrs, Ovs).
+
+like_overlays_(Name, Ref, Attrs, Ovs) :-
+    nb_current(clarion_like_overlays, Table), upcase_atom(Ref, U),
+    member(K-Src, Table), upcase_atom(K, U), !,
+    ( memberchk(pre(P), Attrs), P \== none -> true ; P = none ),
+    findall(overlay_decl(QN, overlay(QB, 0, Size, Dim, Layout)),
+            ( member(ov(N, Over, Size, Dim, Layout), Src), qualify(Name, P, N, QN), qualify(Name, P, Over, QB) ),
+            Ovs).
+
+% Overlays a LIKE can copy, keyed as LIKE names them
+likeable_overlays(file(N, P, _, Fs), Key, Ovs) :- is_list(Fs), field_overlays(Fs, Ovs), Ovs \== [],
+    ( atom_concat(P, ':Record', Key) ; atom_concat(N, ':Record', Key) ).
+likeable_overlays(group(N, _, Fs), N, Ovs) :- is_list(Fs), field_overlays(Fs, Ovs), Ovs \== [].
+
+field_overlays(Fs, Ovs) :-
+    findall(O, ( member(F, Fs), field_overlay(F, O) ), Ovs0), append(Ovs0, Ovs).
+field_overlay(overlay_group(N, Over, Dim, Sub), [ov(N, Over, Size, Dim, Layout)]) :- overlay_layout(Sub, Layout, Size).
+field_overlay(group(_, _, Sub), Ovs) :- is_list(Sub), field_overlays(Sub, Ovs).
+field_overlay(overlay_field(N, T, Dim, Over), [ov(N, Over, Size, Dim, scalar(T))]) :- clarion_overlay:type_byte_size(T, Size).
+
+qualify(Label, P, N, QN) :- ( P == none -> atomic_list_concat([Label, ':', N], QN) ; atomic_list_concat([P, ':', N], QN) ).
+
+%% ==========================================================================
+%% Arrays in a FILE, GROUP or QUEUE: Name Type,DIM(n)[,OVER(x)]
+%% ==========================================================================
+% Each becomes an overlay_field, a scalar overlay resolved by resolve_overlays/2. Without
+% OVER the elements need bytes of their own: a hidden field Name$dim before the array, a
+% STRING for text elements and otherwise BYTES, which starts and CLEARs to zero bytes.
+expand_dim_fields(AST0, AST) :-
+    findall(Q-T, scalar_decl(AST0, Q, T), Scalars),
+    b_setval(clarion_scalar_decls, Scalars),
+    expand_dims(AST0, AST).
+
+expand_dims(T, T) :- \+ compound(T), !.
+expand_dims(L0, L) :- is_list(L0), !, expand_dim_list(L0, L).
+expand_dims(T0, T) :- T0 =.. [F|As0], maplist(expand_dims, As0, As), T =.. [F|As].
+
+% Declarations a LIKE(x),DIM(n) field may name: PRE:Field of a FILE or GROUP, and globals
+scalar_decl(program(Files, Groups, Globals, _, _), Q, T) :-
+    (   member(file(_, P, _, Fs), Files), atom(P)
+    ;   member(D, Groups), ( D = group(_, P, Fs) ; D = queue(_, P, Fs) ), atom(P), P \== none
+    ;   member(D, Globals), ( D = group(_, P, Fs) ; D = queue(_, P, Fs) ), atom(P), P \== none
+    ),
+    is_list(Fs), sub_term(F, Fs), compound(F),
+    ( F = field(N, T) ; F = named(field(N, T), _) ; F = dim_field(N, T, _, _) ), \+ T = like(_, _), \+ T = alias_ref(_),
+    atomic_list_concat([P, ':', N], Q).
+scalar_decl(program(_, _, Globals, _, _), N, T) :- member(global(N, T, _), Globals), \+ T = like(_, _).
+
+expand_dim_list([], []).
+expand_dim_list([dim_field(N, T, D, O)|Fs0], Out) :- !,
+    (   integer(D) -> true
+    ;   throw(error(dim_field(N, D), context(parse_clarion/2, 'An array in a structure needs one constant size')))
+    ),
+    (   O \== none
+    ->  Out = [overlay_field(N, T, D, O)|Fs]
+    ;   clarion_overlay:type_byte_size(T, E), Len is E * D, atom_concat(N, '$dim', H),
+        ( T =.. [F|_], memberchk(F, [string, cstring, pstring]) -> BT = string(Len) ; BT = bytes(Len) ),
+        Out = [field(H, BT), overlay_field(N, T, D, H)|Fs]
+    ),
+    expand_dim_list(Fs0, Fs).
+expand_dim_list([field(N, like(Ref, As))|Fs0], Out) :-
+    memberchk(dim(D), As), !,
+    nb_getval(clarion_scalar_decls, Scalars), upcase_atom(Ref, U),
+    (   member(R-T, Scalars), upcase_atom(R, U) -> true
+    ;   throw(error(like_dim(N, Ref), context(parse_clarion/2, 'LIKE with DIM in a structure needs a field of known type')))
+    ),
+    ( memberchk(over(O), As) -> true ; O = none ),
+    expand_dim_list([dim_field(N, T, D, O)|Fs0], Out).
+expand_dim_list([F0|Fs0], [F|Fs]) :- expand_dims(F0, F), expand_dim_list(Fs0, Fs).
+
+%% ==========================================================================
+%% Type aliases: Name EQUATE(Type). A variable, local or field declared with Name has Type.
+%% ==========================================================================
+resolve_type_aliases(AST0, AST) :-
+    findall(U-T, ( sub_term(E, AST0), compound(E), E = equate(N, type_alias(T)), upcase_atom(N, U) ), Aliases),
+    alias_rewrite(AST0, Aliases, AST).
+alias_rewrite(T, _, T) :- \+ compound(T), !.
+alias_rewrite(global_instance(X, C), Al, global(X, T, 0)) :- alias_type(C, Al, T), !.
+alias_rewrite(instance_var(X, C), Al, local(X, T, 0)) :- alias_type(C, Al, T), !.
+alias_rewrite(field(X, alias_ref(C)), Al, field(X, T)) :- !,
+    ( alias_type(C, Al, T) -> true
+    ; throw(error(unknown_type(C), context(parse_clarion/2, 'Field type is not a type or a type EQUATE'))) ).
+alias_rewrite(T0, Al, T) :- T0 =.. [F|As0], maplist([A0, A]>>alias_rewrite(A0, Al, A), As0, As), T =.. [F|As].
+alias_type(C, Al, T) :- atom(C), upcase_atom(C, U), memberchk(U-T, Al).
+
+%% ==========================================================================
+%% GROUP/QUEUE types
+%% ==========================================================================
+% A GROUP or QUEUE declared ,TYPE is a layout: QUEUE(T) and GROUP(T) start with
+% T's fields, and a label declared with T as its type (ItemQ  ItemQType)
+% is a QUEUE (T a queue type) or a group LIKE(T). Types may be used before
+% they are declared, and anywhere (globals, locals, routine DATA).
+
+resolve_types(AST0, AST) :-
+    findall(N-K-Fs, ( sub_term(T, AST0), type_struct(T, N, K, Fs0), memberchk(type_decl, Fs0),
+                      exclude(==(type_decl), Fs0, Fs) ), Types),
+    findall(Ref-Fs, ( sub_term(T, AST0), likeable(T, Ref, Fs) ), Likes),
+    b_setval(clarion_like_targets, Likes),
+    rewrite_types(AST0, Types, AST1),
+    findall(N-Ds, ( sub_term(T, AST1), array_dims(T, N, Ds) ), Dims),
+    rewrite_dims(AST1, Dims, AST).
+
+% Arrays and their dimensions. DIM(a,b) is stored flat, a*b elements, row-major:
+% A[i,j] is element (i-1)*b + j. MAXIMUM(A, n) is a constant, the n-th dimension.
+array_dims(array(N, _, dims(Ds)), N, Ds) :- !.
+array_dims(array(N, _, Sz), N, [Sz]) :- integer(Sz).
+
+rewrite_dims(T, _, T) :- \+ compound(T), !.
+rewrite_dims(array(N, Ty, dims(Ds)), _, array(N, Ty, Sz)) :- !, foldl([D, P0, P]>>(P is P0 * D), Ds, 1, Sz).
+rewrite_dims(array_ref(N, multi(Is0)), Dims, array_ref(N, Index)) :- !,
+    rewrite_dims_list(Is0, Dims, Is),
+    ( dims_of(N, Dims, Ds), length(Ds, L), length(Is, L) -> true
+    ; throw(error(index_count(N), context(parse_clarion/2, 'Indexes do not match the DIM of the array'))) ),
+    Ds = [_|Strides0], linear_index(Is, Strides0, Index).
+rewrite_dims(call(F, [var(N), lit(K)]), Dims, lit(D)) :-
+    upcase_atom(F, 'MAXIMUM'), integer(K), dims_of(N, Dims, Ds), nth1(K, Ds, D), !.
+rewrite_dims(T0, Dims, T) :- T0 =.. [F|As0], rewrite_dims_list(As0, Dims, As), T =.. [F|As].
+
+rewrite_dims_list([], _, []).
+rewrite_dims_list([A0|As0], Dims, [A|As]) :- rewrite_dims(A0, Dims, A), rewrite_dims_list(As0, Dims, As).
+
+dims_of(N, Dims, Ds) :- upcase_atom(N, U), member(N1-Ds, Dims), upcase_atom(N1, U), !.
+
+% ((i1-1)*d2 + (i2-1))*d3 + ... + in
+linear_index([I], [], I) :- !.
+linear_index([I1, I2|Is], [D2|Ds], Index) :-
+    linear_index([add(mul(sub(I1, lit(1)), lit(D2)), I2)|Is], Ds, Index).
+
+% Structures a field LIKE(Ref) can copy: PRE:Record / Label:Record of a FILE, and a GROUP
+likeable(file(N, P, _, Fs), Ref, Fs) :- is_list(Fs), ( atom_concat(P, ':Record', Ref) ; atom_concat(N, ':Record', Ref) ).
+likeable(group(N, _, Fs), N, Fs) :- is_list(Fs).
+
+type_struct(group(N, _, Fs), N, group, Fs) :- is_list(Fs).
+type_struct(queue(N, Fs), N, queue, Fs) :- is_list(Fs).
+type_struct(queue(N, _, Fs), N, queue, Fs) :- is_list(Fs).
+
+rewrite_types(T, _, T) :- \+ compound(T), !.
+rewrite_types(global_instance(N, C), Types, T) :- type_named(C, Types, K, Fs), !, typed_label(K, N, C, Fs, Types, global, T).
+rewrite_types(instance_var(N, C), Types, T) :- type_named(C, Types, K, Fs), !, typed_label(K, N, C, Fs, Types, local, T).
+rewrite_types(T0, Types, T) :-
+    type_struct(T0, _, _, Fs0), !,
+    expand_fields(Fs0, Types, Fs),
+    T0 =.. [F|As0], append(As1, [_], As0),
+    rewrite_types_list(As1, Types, As2), append(As2, [Fs], As),
+    T =.. [F|As].
+rewrite_types(T0, Types, T) :-
+    T0 =.. [F|As0], rewrite_types_list(As0, Types, As), T =.. [F|As].
+
+rewrite_types_list([], _, []).
+rewrite_types_list([A0|As0], Types, [A|As]) :- rewrite_types(A0, Types, A), rewrite_types_list(As0, Types, As).
+
+type_named(C, Types, K, Fs) :- upcase_atom(C, U), member(N-K-Fs, Types), upcase_atom(N, U), !.
+
+expand_fields([], _, []).
+expand_fields([type_decl|Fs0], Types, Fs) :- !, expand_fields(Fs0, Types, Fs).
+expand_fields([type_base(B)|Fs0], Types, Fs) :- !,
+    ( type_named(B, Types, _, BFs0) -> expand_fields(BFs0, Types, BFs) ; BFs = [] ),
+    expand_fields(Fs0, Types, Fs1), append(BFs, Fs1, Fs).
+% A field LIKE(PRE:Record) or LIKE(Group) is a group of the referenced fields
+expand_fields([field(N, like(Ref, _))|Fs0], Types, [group(N, none, Sub)|Fs]) :-
+    nb_current(clarion_like_targets, Likes), upcase_atom(Ref, U),
+    member(R-Sub0, Likes), upcase_atom(R, U), !,
+    expand_fields(Sub0, Types, Sub), expand_fields(Fs0, Types, Fs).
+expand_fields([F0|Fs0], Types, [F|Fs]) :- rewrite_types(F0, Types, F), expand_fields(Fs0, Types, Fs).
+
+% A label typed by a QUEUE type is a queue (no PRE: its fields are reached as Label:Field);
+% one typed by a GROUP type is LIKE(Type).
+typed_label(queue, N, _, Fs0, Types, _, queue(N, Fs)) :- !, expand_fields(Fs0, Types, Fs).
+typed_label(group, N, C, _, _, global, global(N, like(C, []), 0)).
+typed_label(group, N, C, _, _, local, like(N, C, [])).
 
 %% ==========================================================================
 %% Constant expressions
@@ -105,6 +405,8 @@ parse_clarion(Source, AST, Options) :-
 % order, then every const(Expr) is replaced by its value.
 
 resolve_constants(program(Files, Groups, Globals0, Map, Procs), AST) :-
+    findall(N-B, ( sub_term(T, program(Files, Groups, Globals0, Map, Procs)), decl_bytes(T, N, B) ), Sizes),
+    b_setval(clarion_decl_sizes, Sizes),
     resolve_equates(Globals0, [], Env, Globals),
     resolve_term(program(Files, Groups, Globals, Map, Procs), Env, AST).
 
@@ -116,6 +418,12 @@ resolve_equates([G|Gs0], Env0, Env, [G|Gs]) :-
     resolve_equates(Gs0, Env0, Env, Gs).
 
 resolve_term(T, _, T) :- \+ compound(T), !.
+resolve_term(string(const(E)), Env, T) :- E = call(F, [_]), upcase_atom(F, 'SIZE'), !,
+    (   catch(const_value(E, Env, V), error(unknown_constant(_), _), fail)
+    ->  T = string(V)
+    ;   format(user_error, "Warning: ~q has no known size; STRING(~q) is taken as a plain STRING~n", [E, E]),
+        T = string
+    ).
 resolve_term(const(E), Env, V) :- !, const_value(E, Env, V).
 resolve_term(T0, Env, T) :-
     T0 =.. [F|As0],
@@ -128,6 +436,18 @@ resolve_terms([A0|As0], Env, [A|As]) :- resolve_term(A0, Env, A), resolve_terms(
 const_value(lit(V), _, V) :- !.
 const_value(var(Name), Env, V) :- memberchk(Name-V0, Env), !, V = V0.
 const_value(var(Name), _, V) :- upcase_atom(Name, U), memberchk(U-V0, ['TRUE'-1, 'FALSE'-0]), !, V = V0.
+% SIZE(x) of a declared variable or field of fixed size
+const_value(call(F, [var(Name)]), _, V) :-
+    upcase_atom(F, 'SIZE'), nb_current(clarion_decl_sizes, Sizes), upcase_atom(Name, U),
+    member(N-B, Sizes), upcase_atom(N, U), !, V = B.
+% A & B joins string constants (or numbers, as text)
+const_value(concat(A, B), Env, V) :- !,
+    const_value(A, Env, VA), const_value(B, Env, VB), atomic_list_concat([VA, VB], V).
+% CHR(n) is a one-character string equate; VAL('c') its code
+const_value(call(F, [A]), Env, V) :-
+    upcase_atom(F, 'CHR'), const_value(A, Env, N), integer(N), !, char_code(V, N).
+const_value(call(F, [A]), Env, V) :-
+    upcase_atom(F, 'VAL'), const_value(A, Env, C), atom(C), atom_length(C, 1), !, char_code(C, V).
 const_value(var(Name), _, _) :- !,
     throw(error(unknown_constant(Name), context(parse_clarion/2, 'No EQUATE of this name comes before its use'))).
 const_value(E, Env, V) :-
@@ -148,6 +468,8 @@ const_op(modulo, A, B, V) :- B =\= 0, V is truncate(A) mod truncate(B).
 % A number, or a constant expression
 const_num(N) --> number(N), const_end_ahead, !.
 const_num(const(E)) --> add_expr(E).
+
+index_rest([I|Is]) --> expr(I), ws, ( ",", ws, index_rest(Is) ; { Is = [] } ).
 
 const_end_ahead(S, S) :- skip_blanks(S, R), R = [C|_], ( C == 0', ; C == 0') ).
 
@@ -201,36 +523,54 @@ top_decl_item(file(Name, Prefix, Attrs, Fields)) -->
     word(Name), ws, kw("FILE"), ws, !,
     file_attrs(Attrs0, Prefix), ws,
     key_decls(Keys), ws,
-    record_block(Fields), ws,
+    record_block(Fields0), ws,
     end_or_dot,
-    { exclude_pre(Attrs0, Attrs1), append(Attrs1, Keys, Attrs) }.
+    { exclude_pre(Attrs0, Attrs1), append(Attrs1, Keys, Attrs2),
+      field_columns(Fields0, Fields, Cols),
+      ( Cols == [] -> Attrs = Attrs2 ; append(Attrs2, [columns(Cols)], Attrs) ) }.
 
 % GROUP declaration
 top_decl_item(group(Name, Prefix, Fields)) -->
     ident(Name), ws, kw("GROUP"), ws, !,
-    group_local_attrs(Prefix), ws,    % PRE, OVER and TYPE
-    field_list(Fields), ws,
-    end_or_dot.
+    type_base(Base), ws,
+    group_local_attrs(Prefix, IsType), ws,    % PRE, OVER and TYPE
+    field_list(Fields0), ws,
+    end_or_dot,
+    { type_markers(Base, IsType, Fields0, Fields) }.
 
 % QUEUE declaration (with optional ,PRE(prefix) and END or . terminator)
 top_decl_item(Queue) -->
     ident(Name), ws, kw("QUEUE"), ws, !,
-    queue_attrs(Prefix), ws,
-    field_list(Fields), ws,
+    type_base(Base), ws,
+    queue_attrs(Prefix, IsType), ws,
+    field_list(Fields0), ws,
     end_or_dot,
-    { queue_term(Name, Prefix, Fields, Queue) }.
+    { type_markers(Base, IsType, Fields0, Fields),
+      queue_term(Name, Prefix, Fields, Queue) }.
+
+% QUEUE(Type) / GROUP(Type): the base type's fields come first (see resolve_types/2)
+type_base(Base) --> "(", ws, callable_name(Base), ws, ")", !.
+type_base(none) --> [].
+
+% Markers in the field list, removed by resolve_types/2:
+% type_base(T) stands for T's fields; type_decl marks a ,TYPE declaration.
+type_markers(Base, IsType, Fields0, Fields) :-
+    ( Base == none -> F1 = Fields0 ; F1 = [type_base(Base)|Fields0] ),
+    ( IsType == true -> Fields = [type_decl|F1] ; Fields = F1 ).
 
 % queue(Name, Fields), or queue(Name, Prefix, Fields) when it has a PRE
 queue_term(Name, none, Fields, queue(Name, Fields)) :- !.
 queue_term(Name, Prefix, Fields, queue(Name, Prefix, Fields)).
 
 % QUEUE attributes in any order, e.g. ,PRE(Q) ,TYPE ,THREAD ,NAME('x'). Only PRE is kept.
-queue_attrs(Pre) --> queue_attr_list(none, Pre).
-queue_attr_list(Pre0, Pre) --> ",", ws, queue_attr(Pre0, Pre1), ws, queue_attr_list(Pre1, Pre).
-queue_attr_list(Pre, Pre) --> [].
-queue_attr(_, Pre) --> kw("PRE"), ws, "(", ws,
+queue_attrs(Pre) --> queue_attrs(Pre, _).
+queue_attrs(Pre, IsType) --> queue_attr_list(none-false, Pre-IsType).
+queue_attr_list(S0, S) --> ",", ws, queue_attr(S0, S1), ws, queue_attr_list(S1, S).
+queue_attr_list(S, S) --> [].
+queue_attr(_-T, Pre-T) --> kw("PRE"), ws, "(", ws,
     ( ident(Pre) ; { Pre = none } ), ws, ")".
-queue_attr(Pre, Pre) --> word(_), ( ws, "(", star(attr_arg_char, _), ")" ; [] ).
+queue_attr(Pre-_, Pre-true) --> kw("TYPE"), !.
+queue_attr(S, S) --> word(_), ( ws, "(", star(attr_arg_char, _), ")" ; [] ).
 % a character inside an attribute's parenthesised argument (not nested)
 attr_arg_char(C) --> [C], { C \== 0'), C \== 0'\n }.
 
@@ -265,9 +605,16 @@ top_decl_item(window(Name, Title)) -->
     { atom_codes(Title, TCs) }.
 
 % Array declaration: Name TYPE,DIM(n)
-top_decl_item(array(Name, Type, Size)) -->
+top_decl_item(Array) -->
     ident(Name), ws, type(Type), ws,
-    ",", ws, kw("DIM"), ws, "(", ws, const_num(Size), ws, ")".
+    ",", ws, kw("DIM"), ws, "(", ws, dim_sizes(Size), ws, ")",
+    comma_attrs(local_attr, As),
+    { memberchk(over(V), As) -> Array = over_array(Name, Type, Size, V) ; Array = array(Name, Type, Size) }.
+
+% DIM(n) or DIM(n1, n2, ...): one size, or dims(Sizes) (made a flat array by resolve_types/2)
+dim_sizes(Size) --> const_num(S1), ws, dim_more(Ss), { Ss == [] -> Size = S1 ; Size = dims([S1|Ss]) }.
+dim_more([S|Ss]) --> ",", !, ws, const_num(S), ws, dim_more(Ss).
+dim_more([]) --> [].
 
 % INCLUDE('file'[,'section'])[,ONCE] that was not expanded (no include_dirs, or the file was
 % not found): skipped, so the declarations that follow still parse.
@@ -295,7 +642,7 @@ itemize_pre(Label, Prefix) -->
 itemize_pre(_, none) --> [].
 
 itemize_entry(entry(Name, Value)) -->
-    callable_name(Name), ws, kw("EQUATE"), ws,
+    equate_label(Name), ws, kw("EQUATE"), ws,
     ( "(", ws, number(Value), ws, ")" ; { Value = auto } ), ws.
 
 itemize_equates([], _, _, []).
@@ -311,17 +658,22 @@ itemize_equates([entry(N0, V0)|Es], Next, Prefix, [equate(N, V)|Eqs]) :-
 % callable_name also accepts colon chains, including '::' (NT::THIS_MODULE).
 % Value may be numeric or a string constant (Name EQUATE('text')).
 top_decl_item(equate(Name, Value)) -->
-    callable_name(Name), ws, kw("EQUATE"), ws, !,
+    equate_label(Name), ws, kw("EQUATE"), ws, !,
     "(", ws, equate_value(Value), ws, ")".
 
-equate_value(Value) --> "'", qchars(Cs), "'", !, { atom_codes(Value, Cs) }.
+equate_value(Value) --> "'", qchars(Cs0), "'", !, { string_lit_codes(Cs0, Cs), atom_codes(Value, Cs) }.
 % A type alias (SIGNED EQUATE(SHORT)): kept as type_alias(Type); it gives no value.
-equate_value(type_alias(Type)) --> word(W), { downcase_atom(W, Type), equate_type_name(Type) }, !.
+equate_value(type_alias(Type)) --> word(W), { downcase_atom(W, T0), equate_type_name(T0), equate_type_base(T0, Type) }, !.
 equate_value(Value) --> const_num(Value).
 
 equate_type_name(T) :-
     memberchk(T, [byte, short, ushort, long, ulong, real, sreal, date, time,
-                  string, cstring, pstring, decimal, pdecimal]).
+                  string, cstring, pstring, decimal, pdecimal, signed, unsigned, bool]).
+% SIGNED and UNSIGNED are the 32-bit LONG and ULONG; BOOL is a LONG
+equate_type_base(signed, long) :- !.
+equate_type_base(unsigned, ulong) :- !.
+equate_type_base(bool, long) :- !.
+equate_type_base(T, T).
 
 % Global LIKE declaration: Name LIKE(Ref)[,PRE(p)][,DIM(n)]...
 top_decl_item(global(Name, like(Ref, Attrs), 0)) -->
@@ -334,11 +686,18 @@ top_decl_item(global(Name, string(Len), Init)) -->
 % Global variable: Name TYPE(Init)
 top_decl_item(global(Name, Type, Init)) -->
     ident(Name), ws, type(Type), ws,
-    ( "(", ws, const_num(Init), ws, ")" ; { Init = 0 } ).
+    ( "(", ws, const_num(Init), ws, ")" ; { Init = 0 } ),
+    comma_attrs(global_attr, _).
+
+% Storage attributes on a global (,STATIC ,THREAD ,NAME('x')): one program, one
+% thread, so they do not change simulation. OVER is not accepted here.
+global_attr(static) --> kw("STATIC").
+global_attr(thread) --> kw("THREAD").
+global_attr(name(N)) --> kw("NAME"), ws, "(", ws, "'", qchars(Cs), "'", ws, ")", { atom_codes(N, Cs) }.
 
 % Global object: Name ClassName (both on one line; ClassName not a keyword/type)
 top_decl_item(global_instance(Name, ClassName)) -->
-    ident(Name), ws_nonnl, word(ClassName),
+    ident(Name), ws_nonnl, callable_name(ClassName),
     { \+ is_keyword(ClassName), \+ is_builtin_type(ClassName) }.
 
 %% --- CLASS helpers ---
@@ -613,6 +972,8 @@ partition_decls([global(N,T,I)|Is], Fs, Gs, [global(N,T,I)|Vs]) :-
     partition_decls(Is, Fs, Gs, Vs).
 partition_decls([array(N,T,S)|Is], Fs, Gs, [array(N,T,S)|Vs]) :-
     partition_decls(Is, Fs, Gs, Vs).
+partition_decls([over_array(N,T,S,O)|Is], Fs, Gs, [over_array(N,T,S,O)|Vs]) :-
+    partition_decls(Is, Fs, Gs, Vs).
 partition_decls([window(N,T,A,C)|Is], Fs, Gs, [window(N,T,A,C)|Vs]) :-
     partition_decls(Is, Fs, Gs, Vs).
 partition_decls([window(N,T)|Is], Fs, Gs, [window(N,T)|Vs]) :-
@@ -714,14 +1075,27 @@ group_attrs(none) --> [].
 
 %% --- Field list (shared by RECORD, GROUP, QUEUE) ---
 
-field_list(Fields) --> star(field_decl, Fields).
+% ; separates declarations on one line, as it separates statements (G GROUP;STRING(4).)
+field_list(Fields) --> semis, star(field_decl_semi, Fields).
+field_decl_semi(F) --> field_decl(F), ws_nonnl, semis.
+semis --> ";", !, ws, semis.
+semis --> [].
 
 % Inline GROUP inside RECORD: Name GROUP[,OVER(x)][,PRE(x)] ... END
-field_decl(group(Name, Prefix, SubFields)) -->
+% With both DIM(n) and OVER(x) it is an overlay: n elements laid over the bytes of x
+% (overlay_group/4, see resolve_overlays/2). Otherwise its fields are flattened.
+% Name GROUP(TypeName). inside a structure: the fields of a GROUP,TYPE, as LIKE(TypeName)
+field_decl(field(Name, like(Base, []))) -->
+    field_name(Name), ws, kw("GROUP"), ws, "(", ws, callable_name(Base), ws, ")", ws, end_or_dot, !.
+field_decl(Group) -->
     field_name(Name), ws, kw("GROUP"), ws, !,
-    inline_group_attrs(Prefix), ws,
+    comma_attrs(inline_group_attr, As), ws,
     field_list(SubFields), ws,
-    end_or_dot.
+    end_or_dot,
+    { ( memberchk(over(O), As), memberchk(dim(D), As)
+      -> Group = overlay_group(Name, O, D, SubFields)
+      ;  ( memberchk(pre(P), As) -> Prefix = P ; Prefix = none ),
+         Group = group(Name, Prefix, SubFields) ) }.
 
 % Unnamed field holding a control equate: short(?Control) (popup-menu item tables).
 % Named after the control, since the group is only ever read through an OVER array.
@@ -736,16 +1110,44 @@ field_decl(field_init(Name, string(Len), Init)) --> field_name(Name), ws, string
 field_decl(field_init(Name, Type, Init)) -->
     field_name(Name), ws, type(Type), { \+ takes_length(Type) },
     ws_nonnl, "(", ws, const_num(Init), ws, ")", !, comma_attrs(field_attr, _).
-field_decl(field(Name, Type)) --> field_name(Name), ws, type(Type), comma_attrs(field_attr, _).
+field_decl(F) --> field_name(Name), ws, type(Type), comma_attrs(field_attr, As),
+    {   memberchk(dim(D), As)
+    ->  ( memberchk(over(O), As) -> true ; O = none ), F = dim_field(Name, Type, D, O)
+    ;   memberchk(name(Col), As) -> F = named(field(Name, Type), Col)
+    ;   F = field(Name, Type) }.
+
+% A field whose type is a label: a type alias (HANDLE EQUATE(UNSIGNED)), resolved after
+% parsing by resolve_type_aliases/2. On the same line, so END is never read as a field.
+field_decl(field(Name, alias_ref(T))) -->
+    field_name(Name), ws_nonnl, callable_name(T), { \+ is_keyword(T), \+ is_builtin_type(T) },
+    comma_attrs(field_attr, _).
+
+% A field without a label (STRING(10), BYTE,DIM(4)): storage only, reached through the
+% structure or an overlay. Named $unnamedN.
+field_decl(F) -->
+    type(Type), comma_attrs(field_attr, As), \+ ( ws_nonnl, [C], { ident_start(C) } ), !,
+    { flag(clarion_unnamed_field, K, K + 1), atom_concat('$unnamed', K, Name),
+      ( memberchk(dim(D), As) -> ( memberchk(over(O), As) -> true ; O = none ), F = dim_field(Name, Type, D, O)
+      ; F = field(Name, Type) ) }.
+
+% named(Field, Column): a field with NAME('Column'). In a FILE the names become the
+% file's columns([Field-Column]) attribute, the column a SQL driver reads and writes;
+% elsewhere they are dropped (see field_columns/3, strip_named/2).
+field_columns(T, T, []) :- \+ compound(T), !.
+field_columns(named(F, Col), F, [N-Col]) :- !, arg(1, F, N).
+field_columns(T0, T, Cols) :-
+    T0 =.. [Fn|As0], foldl([A0, A, C0, C]>>( field_columns(A0, A, C1), append(C0, C1, C) ), As0, As, [], Cols),
+    T =.. [Fn|As].
+strip_named(T0, T) :- field_columns(T0, T, _).
 
 % In STRING(10) the parentheses hold the length, not an initial value
 takes_length(T) :- memberchk(T, [string, cstring, pstring, decimal, pdecimal]).
 
-% Attributes after a field's type. They do not change simulation (NAME is the
-% SQL column name, |NULLABLE a driver hint), so they are parsed and dropped.
+% Attributes after a field's type. NAME, a FILE field's SQL column, is kept (see
+% named/2); the rest do not change simulation (|NULLABLE is a driver hint) and are dropped.
 field_attr(name(N)) --> kw("NAME"), ws, "(", ws, "'", qchars(Cs), "'", ws, ")", { atom_codes(N, Cs) }.
 field_attr(over(N)) --> kw("OVER"), ws, "(", ws, ident(N), ws, ")".
-field_attr(dim(N)) --> kw("DIM"), ws, "(", ws, number(N), ws, ")".
+field_attr(dim(N)) --> kw("DIM"), ws, "(", ws, const_num(N), ws, ")".
 field_attr(binary) --> kw("BINARY").
 
 %% --- LIKE(Ref) and STRING('init') declarations ---
@@ -756,15 +1158,15 @@ like_decl(Ref, Attrs) -->
     comma_attrs(like_attr, Attrs).
 
 like_attr(pre(P)) --> kw("PRE"), ws, "(", ws, ( ident(P) ; { P = none } ), ws, ")".
-like_attr(dim(N)) --> kw("DIM"), ws, "(", ws, number(N), ws, ")".
-like_attr(over(N)) --> kw("OVER"), ws, "(", ws, ident(N), ws, ")".
+like_attr(dim(N)) --> kw("DIM"), ws, "(", ws, const_num(N), ws, ")".
+like_attr(over(N)) --> kw("OVER"), ws, "(", ws, callable_name(N), ws, ")".
 like_attr(name(N)) --> kw("NAME"), ws, "(", ws, "'", qchars(Cs), "'", ws, ")", { atom_codes(N, Cs) }.
 like_attr(attr(A)) --> word(A).
 
 % STRING('text'): the declared length is the length of the initial value
 string_init(Len, Init) -->
-    kw("STRING"), ws, "(", ws, "'", qchars(Cs), "'", ws, ")",
-    { atom_codes(Init, Cs), length(Cs, Len) }.
+    kw("STRING"), ws, "(", ws, "'", qchars(Cs0), "'", ws, ")",
+    { string_lit_codes(Cs0, Cs), atom_codes(Init, Cs), length(Cs, Len) }.
 
 % Field name: like ident but allows keywords (fields can be named Record, Date, etc.)
 % Supports colon-chains like Tag:Style, Dose_Ttl:Display:Style
@@ -776,19 +1178,20 @@ field_name(Name) -->
     ).
 
 % Inline GROUP attributes, in any order: ,OVER(x) ,PRE(x) ,PRE() ,DIM(n)
-% (a DIM'd group's sub-fields are flattened like any other group: one element)
 inline_group_attrs(Prefix) -->
     comma_attrs(inline_group_attr, As),
     { ( memberchk(pre(P), As) -> Prefix = P ; Prefix = none ) }.
 
 inline_group_attr(over(N)) --> kw("OVER"), ws, "(", ws, ident(N), ws, ")".
 inline_group_attr(pre(P)) --> kw("PRE"), ws, "(", ws, ( ident(P) ; { P = none } ), ws, ")".
-inline_group_attr(dim(N)) --> kw("DIM"), ws, "(", ws, number(N), ws, ")".
+inline_group_attr(dim(N)) --> kw("DIM"), ws, "(", ws, const_num(N), ws, ")".
 
 % Group/Queue local attrs: handles ,OVER, ,PRE, ,TYPE in any combination
-group_local_attrs(Prefix) --> ",", ws, group_local_attr_list(Attrs),
-    { ( member(pre(P), Attrs) -> Prefix = P ; Prefix = none ) }.
-group_local_attrs(none) --> [].
+group_local_attrs(Prefix) --> group_local_attrs(Prefix, _).
+group_local_attrs(Prefix, IsType) --> ",", ws, group_local_attr_list(Attrs), !,
+    { ( member(pre(P), Attrs) -> Prefix = P ; Prefix = none ),
+      ( memberchk(type, Attrs) -> IsType = true ; IsType = false ) }.
+group_local_attrs(none, false) --> [].
 
 group_local_attr_list([A|As]) --> group_local_attr(A), ws,
     ( ",", ws, group_local_attr_list(As) ; { As = [] } ).
@@ -848,6 +1251,7 @@ map_attr(raw) --> kw("RAW").
 map_attr(pascal) --> kw("PASCAL").
 map_attr(private) --> kw("PRIVATE").
 map_attr(export) --> kw("EXPORT").
+map_attr(proc) --> kw("PROC").      % the return value may be ignored
 map_attr(name(N)) -->
     kw("NAME"), ws, "(", ws, "'", qchars(Cs), "'", ws, ")",
     { atom_codes(N, Cs) }.
@@ -863,6 +1267,7 @@ map_param(param(Name, ref(Type))) --> "*", ws, type(Type), ws, array_suffix, opt
 map_param(param(Name, Type)) --> type(Type), ws, opt_ident(Name).
 % CLASS-typed parameters, as in proc_param//1: taken as ?, by reference for *Class
 map_param(param(Name, ref(any))) --> "*", ws, class_type_name, ws, opt_ident(Name).
+map_param(param(Name, ref(any), optional)) --> "<", ws, "*", ws, class_type_name, ws, opt_ident(Name), ws, ">".
 map_param(param(Name, any, optional)) --> "<", ws, class_type_name, ws, opt_ident(Name), ws, ">".
 map_param(param(Name, any)) --> class_type_name, ws, opt_ident(Name).
 
@@ -910,11 +1315,12 @@ local_vars([]) --> [].
 % Local QUEUE declaration: Name QUEUE[(BaseType)][,PRE(x)][,TYPE]
 local_var(Queue) -->
     ident(Name), ws, kw("QUEUE"), ws, !,
-    ( "(", ws, word(_), ws, ")" ; [] ), ws,
-    queue_attrs(Prefix), ws,
-    field_list(Fields), ws,
+    type_base(Base), ws,
+    queue_attrs(Prefix, IsType), ws,
+    field_list(Fields0), ws,
     end_or_dot,
-    { queue_term(Name, Prefix, Fields, Queue) }.
+    { type_markers(Base, IsType, Fields0, Fields),
+      queue_term(Name, Prefix, Fields, Queue) }.
 
 % Local WINDOW declaration — parse title then skip body
 % Use callable_name instead of ident because the variable name may match the WINDOW keyword
@@ -927,15 +1333,16 @@ local_var(window(Name, Title)) -->
 % Name GROUP(TypeName).  - a group with the fields of a GROUP,TYPE declaration and nothing
 % of its own. Treated as LIKE(TypeName), which the simulator already resolves.
 local_var(like(Name, Base, [])) -->
-    ident(Name), ws, kw("GROUP"), ws, "(", ws, word(Base), ws, ")", ws, end_or_dot, !.
+    ident(Name), ws, kw("GROUP"), ws, "(", ws, callable_name(Base), ws, ")", ws, end_or_dot, !.
 
 % Local GROUP declaration: Name GROUP[(BaseType)][,OVER(x)][,PRE(x)][,TYPE]
 local_var(group(Name, Prefix, Fields)) -->
     ident(Name), ws, kw("GROUP"), ws, !,
-    ( "(", ws, word(_), ws, ")" ; [] ), ws,
-    group_local_attrs(Prefix), ws,
-    field_list(Fields), ws,
-    end_or_dot.
+    type_base(Base), ws,
+    group_local_attrs(Prefix, IsType), ws,
+    field_list(Fields0), ws,
+    end_or_dot,
+    { type_markers(Base, IsType, Fields0, Fields) }.
 
 % Local LIKE declaration: Name LIKE(Ref)[,PRE(p)][,DIM(n)]...
 % Must precede instance_var, which would otherwise read LIKE as a class name.
@@ -953,10 +1360,10 @@ local_var(local(Name, string(Len), Init)) -->
 % Local EQUATE (Name EQUATE(5) / EQUATE('text')): kept as a local initialised to the
 % value. It is not enforced as a constant.
 local_var(local(Name, long, Value)) -->
-    callable_name(Name), ws, kw("EQUATE"), ws, "(", ws, number(Value), ws, ")", !.
+    equate_label(Name), ws, kw("EQUATE"), ws, "(", ws, number(Value), ws, ")", !.
 local_var(local(Name, string(Len), Value)) -->
-    callable_name(Name), ws, kw("EQUATE"), ws, "(", ws, "'", qchars(Cs), "'", ws, ")", !,
-    { atom_codes(Value, Cs), length(Cs, Len) }.
+    equate_label(Name), ws, kw("EQUATE"), ws, "(", ws, "'", qchars(Cs0), "'", ws, ")", !,
+    { string_lit_codes(Cs0, Cs), atom_codes(Value, Cs), length(Cs, Len) }.
 
 % Local DECIMAL/PDECIMAL with its initial value inside the type: Name PDECIMAL(3,1, 89.9)
 local_var(local(Name, Type, Init)) -->
@@ -965,10 +1372,11 @@ local_var(local(Name, Type, Init)) -->
 dec_kw(decimal) --> kw("DECIMAL").
 dec_kw(pdecimal) --> kw("PDECIMAL").
 
-% Local array: Name TYPE,DIM(Size)
-local_var(array(Name, Type, Size)) -->
+% Local array: Name TYPE,DIM(Size). With OVER(x) it has no storage of its own.
+local_var(Array) -->
     ident(Name), ws, type(Type), ws,
-    ",", ws, kw("DIM"), ws, "(", ws, const_num(Size), ws, ")", !, comma_attrs(local_attr, _).
+    ",", ws, kw("DIM"), ws, "(", ws, dim_sizes(Size), ws, ")", !, comma_attrs(local_attr, As),
+    { memberchk(over(V), As) -> Array = over_array(Name, Type, Size, V) ; Array = array(Name, Type, Size) }.
 
 local_var(local(Name, Type, Init)) -->
     ident(Name), ws, type(Type), ws,
@@ -981,7 +1389,7 @@ local_var(local(Name, Type, Init)) -->
 % Both on one line, or `Code` / `WinMgr.Init(...)` on the next line reads as an instance.
 local_var(instance_var(Name, ClassName)) -->
     callable_name(Name), ws_nonnl,
-    word(ClassName), { \+ is_keyword(ClassName), \+ is_builtin_type(ClassName) }.
+    callable_name(ClassName), { \+ is_keyword(ClassName), \+ is_builtin_type(ClassName) }.
 
 % Storage attributes on a local (,AUTO ,STATIC ,THREAD ,NAME('x') ,OVER(v)).
 % They do not change simulation: every call already gets fresh locals.
@@ -989,12 +1397,12 @@ local_attr(auto) --> kw("AUTO").
 local_attr(static) --> kw("STATIC").
 local_attr(thread) --> kw("THREAD").
 local_attr(name(N)) --> kw("NAME"), ws, "(", ws, "'", qchars(Cs), "'", ws, ")", { atom_codes(N, Cs) }.
-local_attr(over(V)) --> kw("OVER"), ws, "(", ws, ident(V), ws, ")".
+local_attr(over(V)) --> kw("OVER"), ws, "(", ws, callable_name(V), ws, ")".
 
 is_builtin_type(Name) :-
     upcase_atom(Name, U),
     member(U, ['LONG','ULONG','SHORT','BYTE','REAL','SREAL','DATE','TIME',
-               'DECIMAL','PDECIMAL','CSTRING','PSTRING','STRING']).
+               'DECIMAL','PDECIMAL','CSTRING','PSTRING','STRING','BSTRING']).
 
 %% --- Procedure parameter list ---
 
@@ -1014,10 +1422,11 @@ proc_param(param(Name, Type)) --> type(Type), ws, ident(Name).
 % A parameter typed with a CLASS name (Payload p, *PatientSetup ps, <Payload p>): taken as an
 % untyped ? parameter, by reference for *Class. Tried last so built-in types win.
 proc_param(param(Name, ref(any))) --> "*", ws, class_type_name, ws, ident(Name).
+proc_param(param(Name, ref(any), optional)) --> "<", ws, "*", ws, class_type_name, ws, ident(Name), ws, ">".
 proc_param(param(Name, any, optional)) --> "<", ws, class_type_name, ws, ident(Name), ws, ">".
 proc_param(param(Name, any)) --> class_type_name, ws, ident(Name).
 
-class_type_name --> word(W), { \+ is_keyword(W) }.
+class_type_name --> callable_name(W), { \+ is_keyword(W) }.   % a type name may have colons (A:BType)
 
 % Optional [] after a by-reference array type (*SHORT[] A); the bound is not kept.
 array_suffix --> "[", ws, "]", !, ws.
@@ -1059,11 +1468,11 @@ type(cstring(Size)) --> kw("CSTRING"), ws, "(", ws, const_num(Size), ws, ")".
 type(cstring) --> kw("CSTRING").
 type(pstring(Size)) --> kw("PSTRING"), ws, "(", ws, const_num(Size), ws, ")".
 type(pstring) --> kw("PSTRING").
-% STRING(SIZE(Record)): sized from another declaration (a save/restore buffer). The size
-% is not computed; it is taken as a plain STRING.
-type(string) --> kw("STRING"), ws, "(", ws, kw("SIZE"), ws, "(", ws, callable_name(_), ws, ")", ws, ")", !.
+% STRING(SIZE(Record)) (a save/restore buffer) is sized by resolve_constants/2; see
+% resolve_term/3 for a size it cannot tell.
 type(string(Size)) --> kw("STRING"), ws, "(", ws, const_num(Size), ws, ")".
 type(string) --> kw("STRING").
+type(string) --> kw("BSTRING").   % OLE BSTR: a variable-length string
 
 %% ==========================================================================
 %% Statements
@@ -1147,8 +1556,9 @@ statement(accept(Body)) -->
     statements(Body), ws,
     end_or_dot.
 
+% DISPLAY, DISPLAY(), DISPLAY(?c), DISPLAY(?first, ?last): the controls are ignored
 statement(display) -->
-    kw("DISPLAY"), ( ws, "(", ws, ")" ; [] ).
+    kw("DISPLAY"), ( ws, "(", ws, ( ")" ; expr_list(_), ws, ")" ) ; [] ).
 
 statement(break) -->
     kw("BREAK").
@@ -1225,6 +1635,8 @@ prop_target(Name) --> word(Name).
 statement(assign(array_field(Name, Index, Field), Expr)) -->
     ident(Name), ws, "[", ws, expr(Index), ws, "]", ".", word(Field), ws, "=", ws, expr(Expr).
 
+statement(assign(array_ref(Name, multi([I|Is])), Expr)) -->
+    ident(Name), ws, "[", ws, expr(I), ws, ",", ws, index_rest(Is), ws, "]", ws, "=", ws, expr(Expr).
 statement(assign(array_ref(Name, Index), Expr)) -->
     ident(Name), ws, "[", ws, expr(Index), ws, "]", ws, "=", ws, expr(Expr).
 
@@ -1347,6 +1759,7 @@ expr(E) --> or_expr(E).
 
 or_expr(E) --> and_expr(L), ws, or_rest(L, E).
 or_rest(L, E) --> kw("OR"), ws, and_expr(R), ws, or_rest(or(L, R), E).
+or_rest(L, E) --> kw("XOR"), ws, and_expr(R), ws, or_rest(xor(L, R), E).
 or_rest(E, E) --> [].
 
 and_expr(E) --> compare_expr(L), ws, and_rest(L, E).
@@ -1383,7 +1796,7 @@ primary(lit(N))    --> number(N), !.
 primary(E) --> "+", ws, primary(E), !.
 % Unary minus on a non-literal: -Expr
 primary(sub(lit(0), E)) --> "-", ws, primary(E), !.
-primary(lit(S))    --> "'", qchars(Cs), "'", { atom_codes(S, Cs) }, !.
+primary(lit(S))    --> "'", qchars(Cs0), "'", { string_lit_codes(Cs0, Cs), atom_codes(S, Cs) }, !.
 % Picture token (@n02, @d17, @t3, @s20, @P.###P): kept as text, e.g. FORMAT(X, @n02)
 primary(lit(P))    --> "@", [C], { code_type(C, alpha) }, picture_rest(Cs), !,
     { atom_codes(P, [0'@, C|Cs]) }.
@@ -1391,6 +1804,8 @@ primary(lit(P))    --> "@", [C], { code_type(C, alpha) }, picture_rest(Cs), !,
 primary(prop_access(equate(Name), Prop)) -->
     "?", callable_name(Name), ws, "{", ws, prop_ref(Prop), ws, "}", !.
 primary(equate(Name)) --> "?", callable_name(Name), !.
+% A bare ? is the control that has focus (SELECT(?), DISPLAY(?))
+primary(equate('?')) --> "?", ws, arg_end_ahead, !.
 % Unary minus and plus
 primary(sub(lit(0), E)) --> "-", ws, primary(E), !.
 primary(E) --> "+", ws, primary(E), !.
@@ -1435,8 +1850,14 @@ primary(array_field(Name, Index, Field)) -->
     ident(Name), ws, "[", ws, expr(Index), ws, "]", ".", word(Field), !.
 primary(slice(Name, From, To)) -->
     ident(Name), ws, "[", ws, expr(From), ws, ":", ws, expr(To), ws, "]", !.
+primary(array_ref(Name, multi([I|Is]))) -->
+    ident(Name), ws, "[", ws, expr(I), ws, ",", ws, index_rest(Is), ws, "]", !.
 primary(array_ref(Name, Index)) -->
     ident(Name), ws, "[", ws, expr(Index), ws, "]", !.
+% An EQUATE label ending in $ or colons (RPT:SUM$, NEXT_BIT:::); colons count only when no
+% name or number follows them, so a slice A[I:J] is unchanged
+primary(var(Name)) -->
+    ident(N0), expr_label_tail(Cs), { Cs \== [], atom_codes(T, Cs), atom_concat(N0, T, Name) }, !.
 primary(var(Name)) --> ident(Name), !.
 primary(var(Name)) --> kw_name_arg(Name), !.   % add(Prompt), Lookup(Queue, ...)
 primary(E)         --> "(", ws, expr(E), ws, ")".
@@ -1528,6 +1949,17 @@ ident_colon_rest(Acc, Acc) --> [].
 colon_seg(Name) --> word(Name).
 colon_seg(Name) --> [C], { C >= 0'0, C =< 0'9 }, ident_rest(Cs), { atom_codes(Name, [C|Cs]) }.
 
+% An EQUATE's label may end in $ (the implicit-variable suffix of a REAL), e.g. RPT:CHGSUM$,
+% or in colons (NEXT_BIT:::), which the compiler also accepts
+equate_label(Name) --> callable_name(N0), label_tail(Cs), { atom_codes(T, Cs), atom_concat(N0, T, Name) }.
+label_tail([0'$]) --> "$", !.
+label_tail([0':|Cs]) --> ":", !, label_tail(Cs).
+label_tail([]) --> [].
+expr_label_tail([0'$]) --> "$", !.
+expr_label_tail(Cs) --> colons(Cs), \+ ( ws_nonnl, [C], { ident_cont(C) } ), !.
+expr_label_tail([]) --> [].
+colons([0':|Cs]) --> ":", ( colons(Cs) -> [] ; { Cs = [] } ).
+
 % Callable name: like ident but allows keywords (for built-in functions like CLIP, MESSAGE, etc.)
 % Also allows colon-chains like FooIO:Core
 callable_name(Name) -->
@@ -1570,7 +2002,7 @@ is_keyword(Name) :-
 % Numeric literal: integer (decimal/hex) or float (with decimal point)
 number(N) -->
     ( "-", { Sign = -1 } ; { Sign = 1 } ),
-    ( hex_number(V), ! ; float_number(V), ! ; decimal_number(V) ),
+    ( hex_number(V), ! ; radix_number(V), ! ; float_number(V), ! ; decimal_number(V) ),
     { N is Sign * V }.
 
 % Float literal: digits.digits (e.g. 10000.0, 3.14159)
@@ -1591,6 +2023,15 @@ exp_sign([]) --> "+", !.
 exp_sign([]) --> [].
 
 decimal_number(N) --> digit(D), digits(Ds), { number_codes(N, [D|Ds]) }.
+
+% Binary (00000101b) and octal (17o, 17q) literals
+radix_number(N) -->
+    digits1(Ds), ( ( "b" ; "B" ), { Base = 2 } ; ( "o" ; "O" ; "q" ; "Q" ), { Base = 8 } ),
+    \+ ( [C], { ident_cont(C) } ),
+    { Max is 0'0 + Base - 1, forall(member(D, Ds), D =< Max),
+      foldl(radix_digit(Base), Ds, 0, N) }.
+radix_digit(Base, D, A0, A) :- A is A0 * Base + D - 0'0.
+digits1([D|Ds]) --> digit(D), digits(Ds).
 
 % Hex literal: must start with decimal digit (0-9), then hex digits, ending with h/H
 hex_number(N) -->
@@ -1616,6 +2057,33 @@ digits([D|Ds]) --> digit(D), !, digits(Ds).
 digits([]) --> [].
 
 % Quoted characters (returns code list)
+%% string_lit_codes(+Raw, -Codes): a string literal's characters, as the compiler reads them.
+%  <n> or <n,n,...> is characters by code (decimal, or hexadecimal with a trailing h,
+%  e.g. <13,10>, <0FFh>), << is <; X{n} is X repeated n times, {{ is {. A < or { that
+%  does not start one of these is kept as it is.
+string_lit_codes(Raw, Codes) :- lit_codes(Raw, [], Rev), reverse(Rev, Codes).
+lit_codes([], Acc, Acc).
+lit_codes([0'<, 0'<|R], Acc, Out) :- !, lit_codes(R, [0'<|Acc], Out).
+lit_codes([0'<|R], Acc, Out) :-
+    append(Inside, [0'>|Rest], R), \+ memberchk(0'>, Inside),
+    split_on_comma(Inside, Parts), Parts \== [], maplist(code_number, Parts, Ns), !,
+    reverse(Ns, RN), append(RN, Acc, Acc1), lit_codes(Rest, Acc1, Out).
+lit_codes([0'{, 0'{|R], Acc, Out) :- !, lit_codes(R, [0'{|Acc], Out).
+lit_codes([0'{|R], [C|Acc], Out) :-
+    append(Ds, [0'}|Rest], R), Ds \== [], maplist([D]>>code_type(D, digit), Ds), !,
+    number_codes(N, Ds), N1 is N - 1, length(More, N1), maplist(=(C), More),
+    append(More, [C|Acc], Acc1), lit_codes(Rest, Acc1, Out).
+lit_codes([C|R], Acc, Out) :- lit_codes(R, [C|Acc], Out).
+split_on_comma(Cs, Parts) :- split_on_comma_(Cs, [], Parts).
+split_on_comma_([], Cur, [P]) :- reverse(Cur, P0), trim_codes(P0, P).
+split_on_comma_([0',|R], Cur, [P|Ps]) :- !, reverse(Cur, P0), trim_codes(P0, P), split_on_comma_(R, [], Ps).
+split_on_comma_([C|R], Cur, Ps) :- split_on_comma_(R, [C|Cur], Ps).
+trim_codes(Cs, T) :- atom_codes(A, Cs), normalize_space(codes(T), A).
+code_number(Cs, N) :- Cs \== [], maplist([D]>>code_type(D, digit), Cs), !, number_codes(N, Cs).
+code_number(Cs, N) :-
+    append(H, [Hc], Cs), memberchk(Hc, [0'h, 0'H]), H = [F|_], code_type(F, digit),
+    maplist([D]>>code_type(D, xdigit(_)), H), atom_codes(A, H), atom_concat('0x', A, X), atom_number(X, N).
+
 qchars([0''|Cs]) --> "'", "'", !, qchars(Cs).  % '' escaped quote
 qchars([C|Cs]) --> [C], { C \= 0'' }, !, qchars(Cs).
 qchars([]) --> [].

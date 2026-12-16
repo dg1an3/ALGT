@@ -234,6 +234,18 @@ def main():
     check("no tries", lib.MLDialWithRetry(0), 0)
     check("bad attempt number", lib.MLGetRedialResult(10), -1)
 
+    # --- Test 17: Text responses, line state, header words, call cost ---
+    print("Test 17: Text responses, line state, header words, call cost")
+    for text, want in [("\r\nCONNECT 2400\r\n", 2400), ("connect 1200", 1200),
+                       ("\r\nCONNECT\r\n", 300), ("\r\nNO CARRIER\r\n", 0)]:
+        check(f"MLResponseBaud({text!r})", lib.MLResponseBaud(*cstr(text)), want)
+    for msr, want in [(0xB0, 2), (0x30, 1), (0x90, 0), (0, 0)]:
+        check(f"MLLineState({msr:#x})", lib.MLLineState(msr), want)
+    for n, want in [(1, 0x3245), (2, 0x3035), (8, 0x2020), (9, -1), (0, -1)]:
+        check(f"MLHeaderWord(E250, {n})", lib.MLHeaderWord(*cstr("E250"), n), want)
+    for secs, want in [(100, 62), (3600, 2220), (0, 0)]:
+        check(f"MLCallCents({secs})", lib.MLCallCents(secs), want)
+
     # --- Summary ---
     print(f"\n{'='*40}")
     print(f"Results: {passed} passed, {failed} failed")

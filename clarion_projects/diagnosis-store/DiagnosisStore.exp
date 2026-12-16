@@ -9,3 +9,8 @@ EXPORTS
   DSListByPatient
   DSCountDiagnoses
   DSIcdCategory
+  DSIcdCheckNumber
+  DSStageDigit
+  DSDescriptionLines
+  DSAgeAt
+  DSAmendDiagnosis

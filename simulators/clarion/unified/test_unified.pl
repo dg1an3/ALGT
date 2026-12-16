@@ -33,6 +33,7 @@ check(Label, Got, Expected) :-
 :- use_module(library(process)).
 :- include(test_fidelity).
 :- include(test_parse_coverage).
+:- include(test_form_gaps).
 :- include(test_examples).
 
 %------------------------------------------------------------
@@ -107,6 +108,18 @@ test_parse_controlflow :-
     ModAST = program(_, _, _, ModProcs),
     length(ModProcs, N),
     check('control_flow.clw PROGRAM parse + bridge', N, 4).
+
+% The examples of declarations, literals and prototypes run, and Demo() gives what Clarion gives
+test_example_demos :-
+    forall(member(File-Expected,
+                  [ 'structures.clw'-"1,A1,3|10,2009,5,9|7,4,48|3.33|180.5,2,6|7,4",
+                    'literals_and_builtins.clw'-"2,9,255,xxx,<tag>|3,511,30,8|4,1,3,36|0,2,4|xor|2009,1,20,9",
+                    'procedure_features.clw'-"2|2,-1|10|main" ]),
+           ( atom_concat('../../../clarion_projects/clarion_examples/', File, Path),
+             read_file_to_string(Path, Src, []),
+             ( catch(exec_procedure(Src, 'Demo', [], R), E, R = error(E)) -> true ; R = failed ),
+             atom_concat(File, ' Demo()', Label),
+             check(Label, R, Expected) )).
 
 %------------------------------------------------------------
 % Parser Structural Tests (ported from prolog-interp)
@@ -1100,9 +1113,10 @@ test_lower :-
     check('LOWER(HELLO) = hello', R, 1).
 
 test_instring :-
-    Src = "  MEMBER()\n  MAP\n    TestIn(),LONG\n  END\nTestIn PROCEDURE()\n  CODE\n  RETURN(INSTRING('world', 'hello world'))\n",
+    Src = "  MEMBER()\n  MAP\n    TestIn(),LONG\n  END\nTestIn PROCEDURE()\n  CODE\n  RETURN(INSTRING('world', 'hello world', 1) * 10 + INSTRING('world', 'hello world'))\n",
     exec_procedure(Src, 'TestIn', [], R),
-    check('INSTRING(world, hello world) = 7', R, 7).
+    % step 1 finds it at 7; the default step is LEN('world') = 5, which compares only positions 1 and 6
+    check('INSTRING(world, hello world, 1) = 7, default step = 0', R, 70).
 
 test_instring_notfound :-
     Src = "  MEMBER()\n  MAP\n    TestIn(),LONG\n  END\nTestIn PROCEDURE()\n  CODE\n  RETURN(INSTRING('xyz', 'hello'))\n",
@@ -1110,9 +1124,10 @@ test_instring_notfound :-
     check('INSTRING(xyz, hello) = 0', R, 0).
 
 test_instring_start :-
-    Src = "  MEMBER()\n  MAP\n    TestIn(),LONG\n  END\nTestIn PROCEDURE()\n  CODE\n  RETURN(INSTRING('l', 'hello world', 5))\n",
+    Src = "  MEMBER()\n  MAP\n    TestIn(),LONG\n  END\nTestIn PROCEDURE()\n  CODE\n  RETURN(INSTRING('l', 'hello world', 1, 5) * 100 + INSTRING('l', 'hello world', 5) * 10 + INSTRING('l', 'hello world', -1, 11))\n",
     exec_procedure(Src, 'TestIn', [], R),
-    check('INSTRING(l, hello world, 5) = 10', R, 10).
+    % start 5 finds the l at 10; step 5 from 1 compares h, space, d; step -1 from 11 finds the last l
+    check('INSTRING(l, hello world, 1, 5) = 10, step 5 = 0, step -1 from 11 = 10', R, 1010).
 
 test_sub :-
     Src = "  MEMBER()\n  MAP\n    TestSub(),LONG\n  END\nTestSub PROCEDURE()\nS CSTRING(20)\n  CODE\n  S = SUB('Hello World', 7, 5)\n  RETURN(LEN(S))\n",
@@ -2328,6 +2343,7 @@ main :-
     run_test(test_parse_formdemo),
     run_test(test_parse_odbcstore),
     run_test(test_parse_controlflow),
+    run_test(test_example_demos),
     % Parser structural tests (ported from prolog-interp)
     run_test(test_parse_file_decl),
     run_test(test_parse_group_decl),
@@ -2498,6 +2514,7 @@ main :-
     run_test(test_byref_params),
     % Language semantics
     run_test(test_fidelity),
+    run_test(test_form_gaps),
     run_test(test_fidelity_calls),
     run_test(test_parse_coverage),
     run_test(test_fidelity_stubs),

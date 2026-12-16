@@ -15,3 +15,7 @@ EXPORTS
   MLTransferMsAt
   MLDialWithRetry
   MLGetRedialResult
+  MLResponseBaud
+  MLLineState
+  MLHeaderWord
+  MLCallCents

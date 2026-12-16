@@ -26,7 +26,7 @@ def main():
                'PlanGetBeamWeight', 'PlanGetRegionVoxel',
                'HistGetBinValue', 'HistGetCumBinValue',
                'PlanBeamDirection', 'PlanEffectiveMu', 'PlanGetMeanDose',
-               'PlanGetStructDoseStat']:
+               'PlanGetStructDoseStat', 'PlanFractionDose']:
         getattr(lib, fn).restype = ctypes.c_double
 
     passed = 0
@@ -149,6 +149,26 @@ def main():
                               ("Bad structure", 9, 60.0, -2),
                               ("Empty structure", 5, 60.0, -4)]:
         check(name, lib.PlanCheckStructure(L(s), D(rx)), want)
+
+    # Voxel (0,0,0) is in structures 1, 3 and 4: three overlapping pairs
+    check("Overlapping pairs", lib.PlanComputeOverlap(), 3)
+    check("Overlap target/avoid", lib.PlanGetOverlap(L(3), L(1)), 1)
+    check("Overlap target/OAR", lib.PlanGetOverlap(L(1), L(2)), 0)
+    check("Target size", lib.PlanGetOverlap(L(1), L(1)), 3)
+    check("Overlap bad structure", lib.PlanGetOverlap(L(1), L(9)), -2)
+    check("Review flags: overlap", lib.PlanReviewFlags(), 8)
+    check("No constraints, none fails", lib.PlanFirstFailure(), 0)
+    check("Constraint 3: avoid (fails)", lib.PlanAddConstraint(L(3), L(3), D(60.0)), 1)
+    check("Constraint 1: target (met)", lib.PlanAddConstraint(L(1), L(1), D(94.0)), 2)
+    check("First failure is the avoid", lib.PlanFirstFailure(), 3)
+    check("Constraint 2: OAR (fails)", lib.PlanAddConstraint(L(2), L(2), D(40.0)), 3)
+    check("First failure is now the OAR", lib.PlanFirstFailure(), 2)
+    check("Constraint bad structure", lib.PlanAddConstraint(L(1), L(9), D(40.0)), -2)
+    check("70 Gy in 33 fractions", lib.PlanFractionDose(D(70.0), L(33)), 2.12)
+    check("No fractions", lib.PlanFractionDose(D(70.0), L(0)), 0.0)
+    check("PlanInit for an empty plan", lib.PlanInit(L(4), L(4), L(1)), 0)
+    check("Review flags: empty plan", lib.PlanReviewFlags(), 7)
+    check("PlanInit drops constraints", lib.PlanFirstFailure(), 0)
 
     lib.PlanClose()
 
