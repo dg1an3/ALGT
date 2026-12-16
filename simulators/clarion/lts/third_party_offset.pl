@@ -1,7 +1,7 @@
 %============================================================
 % third_party_offset.pl - The ThirdPartyOffset form as an LTS
 %
-% Source: clarion_projects/treatment-offset/ThirdPartyOffset.clw
+% Source: samples/clarion/treatment-offset/ThirdPartyOffset.clw
 %
 % A GUI example: the labels are what the user does to the window. Each
 % ACCEPT-loop handler is one step//2 rule; each ROUTINE is one transform

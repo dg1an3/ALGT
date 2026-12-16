@@ -88,14 +88,14 @@ handle_static(Request) :-
 % Directories to scan for .clw files.
 clw_search_dirs(Dirs) :-
     Dirs = [
-        '../../../clarion_projects/python-dll',
-        '../../../clarion_projects/sensor-data',
-        '../../../clarion_projects/stats-calc',
-        '../../../clarion_projects/diagnosis-store',
-        '../../../clarion_projects/form-demo',
-        '../../../clarion_projects/treatment-offset',
-        '../../../clarion_projects/hello-world',
-        '../../../clarion_projects/clarion_examples'
+        '../../../samples/clarion/python-dll',
+        '../../../samples/clarion/sensor-data',
+        '../../../samples/clarion/stats-calc',
+        '../../../samples/clarion/diagnosis-store',
+        '../../../samples/clarion/form-demo',
+        '../../../samples/clarion/treatment-offset',
+        '../../../samples/clarion/hello-world',
+        '../../../samples/clarion/clarion_examples'
     ].
 
 %% find_clw_files(-Files) is det.

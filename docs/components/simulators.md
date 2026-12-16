@@ -2,7 +2,7 @@
 title: Language simulators
 layout: default
 parent: Components
-nav_order: 2
+nav_order: 3
 ---
 
 # Language simulators
@@ -23,7 +23,21 @@ compiled binary.
 | `c34gl/` | C3/4GL variant | Prolog + web interface |
 | `llvm/unified/` | LLVM IR (Pascal/RADAR target) | Lowers to LLVM IR |
 | `fsharp/unified/` | F# simulator | F# variant of the engine |
-| `common/` | — | Shared simulator utilities |
+
+The programs the simulators run are kept apart from them, under
+[`samples/`](https://github.com/dg1an3/ALGT/tree/main/samples), with one
+directory per language: [Clarion]({{ site.baseurl }}/components/clarion-projects.html),
+[Pascal and Lazarus]({{ site.baseurl }}/components/pascal-samples.html),
+[F#]({{ site.baseurl }}/components/fsharp-projects.html) and `llvm/` (LLVM IR files with the
+sources they were compiled from).
+
+To draw a parser's grammar as Mermaid railroad diagrams, use
+[`tools/dcg_ebnf.pl`](https://github.com/dg1an3/ALGT/tree/main/tools/dcg_ebnf.pl):
+
+```bash
+swipl -l tools/dcg_ebnf.pl -g main -t halt -- \
+  --in simulators/clarion/unified/clarion_parser.pl --out clarion_railroad.md
+```
 
 ---
 

@@ -4,7 +4,7 @@ unit uSessionForm;
 
 // Treatment Sessions maintenance form. Per-fraction delivery records.
 //
-// Reuses the offset/ISqrt logic from clarion_projects/treatment-offset/:
+// Reuses the offset/ISqrt logic from samples/clarion/treatment-offset/:
 //   * Three signed mm offsets (Anterior / Superior / Lateral)
 //   * Magnitude = ISqrt(A^2 + S^2 + L^2) at 0.1 mm resolution (cGy-style
 //     fixed-point: scale up by 100, sqrt, scale back down)

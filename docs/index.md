@@ -46,7 +46,7 @@ SWI-Prolog and Logtalk.
   - [Clarion projects]({{ site.baseurl }}/components/clarion-projects.html) (real compiled DLL/EXE test cases)
   - [Domain models]({{ site.baseurl }}/components/domain-models.html) (Logtalk)
   - [Model checker]({{ site.baseurl }}/components/model-checker.html) (concurrent-interleaving verification)
-  - [MCP servers]({{ site.baseurl }}/components/mcp-servers.html) (Prolog, Erlang, Elixir, Python)
+  - [MCP servers]({{ site.baseurl }}/components/mcp-servers.html) (experimental: Prolog, Erlang, Elixir, Python)
   - [F# projects]({{ site.baseurl }}/components/fsharp-projects.html) and [Pascal samples]({{ site.baseurl }}/components/pascal-samples.html)
 - **[Design documents]({{ site.baseurl }}/design-docs/)** — the regulatory narrative, historical provenance, and the formal bisimilarity backbone.
 
@@ -98,7 +98,7 @@ swipl -s algt_tests/ALGT_BEAM_VOLUME.pl
 **Compare a Prolog trace against a compiled Clarion DLL:**
 
 ```bash
-cd clarion_projects/sensor-data
+cd samples/clarion/sensor-data
 python compare_cdb_prolog.py
 ```
 

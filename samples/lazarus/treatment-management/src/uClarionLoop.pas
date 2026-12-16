@@ -32,7 +32,7 @@ unit uClarionLoop;
 //       FLoop.Post(EV_ACCEPTED, FLD_BTN_OK);
 //     end;
 //
-// The trace file format mirrors clarion_projects/form-cli/*.evt so the
+// The trace file format mirrors samples/clarion/form-cli/*.evt so the
 // planned Prolog DCG can read either source.
 
 interface

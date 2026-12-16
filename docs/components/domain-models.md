@@ -2,7 +2,7 @@
 title: Domain models
 layout: default
 parent: Components
-nav_order: 4
+nav_order: 7
 ---
 
 # Domain models
@@ -12,7 +12,7 @@ concepts the simulators and verification suites reason about. They ground
 simulator types and verification predicates in standardized clinical
 terminology.
 
-**Location:** [`domain_models/`](https://github.com/dg1an3/ALGT/tree/main/domain_models)
+**Location:** [`samples/domain_models/`](https://github.com/dg1an3/ALGT/tree/main/samples/domain_models)
 · **Language:** Logtalk
 
 ## Models

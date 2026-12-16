@@ -53,7 +53,7 @@ test_parse_simple :-
     check('Procedure count', NProc, 1).
 
 test_parse_mathlib :-
-    read_file_to_string('../../../clarion_projects/python-dll/MathLib.clw', Src, []),
+    read_file_to_string('../../../samples/clarion/python-dll/MathLib.clw', Src, []),
     parse_clarion(Src, SimpleAST),
     bridge_ast(SimpleAST, ModAST),
     ModAST = program(_, _, _, Procs),
@@ -61,7 +61,7 @@ test_parse_mathlib :-
     check('MathLib.clw parse + bridge', N, 2).
 
 test_parse_sensorlib :-
-    read_file_to_string('../../../clarion_projects/sensor-data/SensorLib.clw', Src, []),
+    read_file_to_string('../../../samples/clarion/sensor-data/SensorLib.clw', Src, []),
     parse_clarion(Src, SimpleAST),
     bridge_ast(SimpleAST, ModAST),
     ModAST = program(_, GlobalDecls, _, Procs),
@@ -72,7 +72,7 @@ test_parse_sensorlib :-
     check('SensorLib.clw file declarations', NF, 1).
 
 test_parse_diagstore :-
-    read_file_to_string('../../../clarion_projects/diagnosis-store/DiagnosisStore.clw', Src, []),
+    read_file_to_string('../../../samples/clarion/diagnosis-store/DiagnosisStore.clw', Src, []),
     parse_clarion(Src, SimpleAST),
     bridge_ast(SimpleAST, ModAST),
     ModAST = program(_, _, _, Procs),
@@ -81,7 +81,7 @@ test_parse_diagstore :-
     check('DiagnosisStore.clw parse + bridge', R, true).
 
 test_parse_formdemo :-
-    read_file_to_string('../../../clarion_projects/form-demo/FormDemo.clw', Src, []),
+    read_file_to_string('../../../samples/clarion/form-demo/FormDemo.clw', Src, []),
     parse_clarion(Src, SimpleAST),
     bridge_ast(SimpleAST, ModAST),
     ModAST = program(_, GlobalDecls, code(Main), _),
@@ -93,7 +93,7 @@ test_parse_formdemo :-
     check('FormDemo.clw window declarations', NW, 1).
 
 test_parse_odbcstore :-
-    read_file_to_string('../../../clarion_projects/odbc-store/OdbcStore.clw', Src, []),
+    read_file_to_string('../../../samples/clarion/odbc-store/OdbcStore.clw', Src, []),
     parse_clarion(Src, SimpleAST),
     bridge_ast(SimpleAST, ModAST),
     ModAST = program(_, _, _, Procs),
@@ -102,7 +102,7 @@ test_parse_odbcstore :-
     check('OdbcStore.clw parse + bridge', RN, true).
 
 test_parse_controlflow :-
-    read_file_to_string('../../../clarion_projects/clarion_examples/control_flow.clw', Src, []),
+    read_file_to_string('../../../samples/clarion/clarion_examples/control_flow.clw', Src, []),
     parse_clarion(Src, SimpleAST),
     bridge_ast(SimpleAST, ModAST),
     ModAST = program(_, _, _, ModProcs),
@@ -115,7 +115,7 @@ test_example_demos :-
                   [ 'structures.clw'-"1,A1,3|10,2009,5,9|7,4,48|3.33|180.5,2,6|7,4",
                     'literals_and_builtins.clw'-"2,9,255,xxx,<tag>|3,511,30,8|4,1,36|0,2,4|xor|2009,1,20,9",
                     'procedure_features.clw'-"2|2,-1|10|main" ]),
-           ( atom_concat('../../../clarion_projects/clarion_examples/', File, Path),
+           ( atom_concat('../../../samples/clarion/clarion_examples/', File, Path),
              read_file_to_string(Path, Src, []),
              ( catch(exec_procedure(Src, 'Demo', [], R), E, R = error(E)) -> true ; R = failed ),
              atom_concat(File, ' Demo()', Label),
@@ -195,7 +195,7 @@ test_parse_cstring_params :-
     ).
 
 test_parse_statslib :-
-    read_file_to_string('../../../clarion_projects/stats-calc/StatsLib.clw', Src, []),
+    read_file_to_string('../../../samples/clarion/stats-calc/StatsLib.clw', Src, []),
     parse_clarion(Src, _AST),
     check('StatsLib.clw parse', ok, ok).
 
@@ -205,7 +205,7 @@ test_parse_statslib :-
 
 test_mathadd :-
     format("~nArithmetic tests:~n"),
-    read_file_to_string('../../../clarion_projects/python-dll/MathLib.clw', Src, []),
+    read_file_to_string('../../../samples/clarion/python-dll/MathLib.clw', Src, []),
     exec_procedure(Src, 'MathAdd', [3, 4], R1),
     check('MathAdd(3, 4)', R1, 7),
     exec_procedure(Src, 'MathAdd', [-10, 10], R2),
@@ -298,7 +298,7 @@ test_size_group :-
 
 test_sensorlib :-
     format("~nFile I/O tests (SensorLib):~n"),
-    read_file_to_string('../../../clarion_projects/sensor-data/SensorLib.clw', Src, []),
+    read_file_to_string('../../../samples/clarion/sensor-data/SensorLib.clw', Src, []),
     init_session(Src, S0),
     call_procedure(S0, 'SSOpen', [], R0, S1),
     check('SSOpen()', R0, 0),
@@ -323,7 +323,7 @@ test_sensorlib :-
 
 test_diagstore :-
     format("~nFile I/O tests (DiagnosisStore):~n"),
-    read_file_to_string('../../../clarion_projects/diagnosis-store/DiagnosisStore.clw', Src, []),
+    read_file_to_string('../../../samples/clarion/diagnosis-store/DiagnosisStore.clw', Src, []),
     init_session(Src, S0),
     % Open store first
     call_procedure(S0, 'DSOpenStore', [], R0, S1),
@@ -422,7 +422,7 @@ test_form_no_events :-
     check('Form no events: Result=0', R1, 0).
 
 test_formdemo_exec :-
-    read_file_to_string('../../../clarion_projects/form-demo/FormDemo.clw', Src, []),
+    read_file_to_string('../../../samples/clarion/form-demo/FormDemo.clw', Src, []),
     % With implicit equates for USE(Var) controls:
     % SensorID=1, Reading=2, Weight=3, TypeList=4, CalcBtn=5, ClearBtn=6, CloseBtn=7, Result=8
     % Simulate: set values, press Calc, then Close
@@ -441,7 +441,7 @@ test_odbcstore :-
 
 test_odbcstore_in_memory :-
     format("~nODBC store tests (in-memory):~n"),
-    read_file_to_string('../../../clarion_projects/odbc-store/OdbcStore.clw', Src, []),
+    read_file_to_string('../../../samples/clarion/odbc-store/OdbcStore.clw', Src, []),
     init_session(Src, S0),
     call_procedure(S0, 'ODBCOpen', [], R0, S1),
     check('ODBCOpen()', R0, 0),
@@ -517,7 +517,7 @@ odbc_not_installed(error(odbc('01000', _, _), _)).  % unixODBC: can't open drive
 odbcstore_sqlite_round_trip :-
     raw_odbc('CREATE TABLE SensorReadings (ReadingID INTEGER PRIMARY KEY, SensorID INTEGER, Value INTEGER, Weight INTEGER, Timestamp INTEGER)', _),
     raw_odbc('INSERT INTO SensorReadings VALUES (7, 1, 100, 10, 5)', _),
-    read_file_to_string('../../../clarion_projects/odbc-store/OdbcStore.clw', Src, []),
+    read_file_to_string('../../../samples/clarion/odbc-store/OdbcStore.clw', Src, []),
     % Session 1: sees the existing row, adds two more
     init_session(Src, S0),
     call_procedure(S0, 'ODBCOpen', [], R0, S1),
@@ -560,7 +560,7 @@ test_odbc_safety :-
     with_sqlite(odbc_empty_table).
 
 odbcstore_session(S0) :-
-    read_file_to_string('../../../clarion_projects/odbc-store/OdbcStore.clw', Src, []),
+    read_file_to_string('../../../samples/clarion/odbc-store/OdbcStore.clw', Src, []),
     init_session(Src, S0).
 
 sensor_table(Extra) :-
@@ -834,7 +834,7 @@ put_env(Var, Value) :- setenv(Var, Value).
 
 test_statslib :-
     format("~nStatsLib tests:~n"),
-    read_file_to_string('../../../clarion_projects/stats-calc/StatsLib.clw', Src, []),
+    read_file_to_string('../../../samples/clarion/stats-calc/StatsLib.clw', Src, []),
     exec_procedure(Src, 'Classify', [5], R1),
     check('Classify(5)=1 (Low)', R1, 1),
     exec_procedure(Src, 'Classify', [50], R2),
@@ -843,7 +843,7 @@ test_statslib :-
     check('Classify(150)=3 (High)', R3, 3).
 
 test_statslib_exec :-
-    read_file_to_string('../../../clarion_projects/stats-calc/StatsLib.clw', Src, []),
+    read_file_to_string('../../../samples/clarion/stats-calc/StatsLib.clw', Src, []),
     exec_procedure(Src, 'CalculateStats', [3], R1),
     check('CalculateStats(3)=0', R1, 0).
 
@@ -1541,7 +1541,7 @@ test_ui_close_no_window :-
 %------------------------------------------------------------
 
 test_parse_qualnames :-
-    read_file_to_string('../../../clarion_projects/qualified-names/QualNames.clw', Src, []),
+    read_file_to_string('../../../samples/clarion/qualified-names/QualNames.clw', Src, []),
     ( parse_clarion(Src, _AST) ->
         check('Parse QualNames.clw', ok, ok)
     ;   check('Parse QualNames.clw', failed, ok)
@@ -1561,7 +1561,7 @@ test_nested_group_in_group :-
 
 test_qualnames_full :-
     % Full QualNames project: FILE with nested GROUP + top-level nested GROUP
-    read_file_to_string('../../../clarion_projects/qualified-names/QualNames.clw', Src, []),
+    read_file_to_string('../../../samples/clarion/qualified-names/QualNames.clw', Src, []),
     init_session(Src, S0),
     call_procedure(S0, 'InitDose', [], R0, S1),
     check('QN InitDose()', R0, 0),
@@ -2305,7 +2305,7 @@ test_mermaid_case :-
     check('Mermaid has else for CASE OF 2', HasCase2, true).
 
 test_mermaid_real_project :-
-    read_file_to_string('../../../clarion_projects/python-dll/MathLib.clw', Src, []),
+    read_file_to_string('../../../samples/clarion/python-dll/MathLib.clw', Src, []),
     parse_clarion(Src, AST),
     ast_to_mermaid(AST, Mermaid),
     atom_length(Mermaid, Len),
@@ -2315,7 +2315,7 @@ test_mermaid_real_project :-
     check('MathLib Mermaid is valid diagram', Ok, true).
 
 test_mermaid_sensorlib :-
-    read_file_to_string('../../../clarion_projects/sensor-data/SensorLib.clw', Src, []),
+    read_file_to_string('../../../samples/clarion/sensor-data/SensorLib.clw', Src, []),
     parse_clarion(Src, AST),
     ast_to_mermaid(AST, Mermaid),
     % SensorLib has inter-procedure calls (e.g. SSCalculateWeightedAverage uses file ops)

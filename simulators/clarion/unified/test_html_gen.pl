@@ -15,6 +15,6 @@ test_gen(File, OutFile) :-
     format('Successfully wrote ~w~n', [OutFile]).
 
 main :-
-    test_gen('../../../clarion_projects/html_gen_demo/simple_form.clw', 'simple_form.html'),
-    test_gen('../../../clarion_projects/html_gen_demo/complex_form.clw', 'complex_form.html'),
+    test_gen('../../../samples/clarion/html_gen_demo/simple_form.clw', 'simple_form.html'),
+    test_gen('../../../samples/clarion/html_gen_demo/complex_form.clw', 'complex_form.html'),
     halt.

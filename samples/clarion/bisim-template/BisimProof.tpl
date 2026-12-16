@@ -154,7 +154,7 @@ BisimDelta           ROUTINE
 #!
 #! The lemma-check routine: compare BISIM:Post against
 #! BISIM:Expected. A mismatch is emitted as a trace line that the
-#! CDB comparator (clarion_projects/treatment-offset/
+#! CDB comparator (samples/clarion/treatment-offset/
 #! compare_cdb_prolog.py) already understands.
 #!
 #GROUP(%BisimCheckRoutine)

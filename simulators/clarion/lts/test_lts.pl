@@ -10,8 +10,8 @@
 
 :- dynamic failed/1.
 
-source(third_party_offset, '../../../clarion_projects/treatment-offset/ThirdPartyOffset.clw').
-source(modem,              '../../../clarion_projects/radar-modem/ModemLib.clw').
+source(third_party_offset, '../../../samples/clarion/treatment-offset/ThirdPartyOffset.clw').
+source(modem,              '../../../samples/clarion/radar-modem/ModemLib.clw').
 
 read_source(M, Src) :-
     source(M, Path),

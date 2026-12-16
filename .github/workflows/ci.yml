@@ -64,6 +64,6 @@ jobs:
           for t in brimstone-optim/test_optimlib.py dh-mtl/test_mtllib.py \
                    dh-rtmodel/test_rtmodellib.py python-dll/test_mathlib.py; do
             echo "::group::$t"
-            python3 run_dll_test.py "../../../../clarion_projects/$t"
+            python3 run_dll_test.py "../../../../samples/clarion/$t"
             echo "::endgroup::"
           done

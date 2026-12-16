@@ -28,7 +28,25 @@ Review the output for any resources not in desired state and inform the user of 
 
 ## Repository Structure
 
-### Clarion Projects (compiled, tested) — `clarion_projects/`
+- **Main modules:** `algt_tests/`, `library/`, `model_checker/`, `simulators/`
+- **Test inputs for the simulators:** `samples/` (Clarion, Pascal, Lazarus, F#, LLVM IR and Logtalk sources)
+- **Experimental:** `experimental/` (MCP servers)
+- **Utilities:** `tools/`
+
+### ALGT Verification
+- `algt_tests/` — Formal verification of geometric algorithms (beam volume, mesh, margins)
+- `library/` — Reusable vector, coordinate-system and DICOM predicates, copied from `algt_tests/pl/`
+- `model_checker/` — Concurrent operation verification
+
+### Simulators — `simulators/`
+- `clarion/` — Clarion simulator (below)
+- `pascal/`, `fsharp/`, `llvm/`, `c34gl/` — Object Pascal/Lazarus, F#, LLVM IR and C3/4GL simulators
+
+### Clarion Simulator (Prolog) — `simulators/clarion/`
+- `unified/` — Unified simulator combining DCG parser + modular execution engine (104 tests, storage dispatch, scenario DSL, execution tracer with ML exports)
+- `lts/` — Clarion GUI and business logic as labeled transition systems, compared with the simulator on every explored transition (`test_lts.pl`)
+
+### Clarion Projects (compiled, tested) — `samples/clarion/`
 - `hello-world/` — Simple PROGRAM exe
 - `python-dll/` — DLL with exported functions callable from Python
 - `diagnosis-store/` — DOS flat-file CRUD DLL with Python wrapper
@@ -37,23 +55,23 @@ Review the output for any resources not in desired state and inform the user of 
 - `odbc-store/` — ODBC DLL with SQL Server LocalDB
 - `clarion_examples/` — Reference .clw files (syntax documentation)
 
-### Clarion GUI Projects — `clarion_projects/`
+### Clarion GUI Projects — `samples/clarion/`
 - `form-demo/` — GUI form with WINDOW/ACCEPT event loop + FormLib DLL for CDB tracing
 - `form-cli/` — CLI form with EventReader, .evt file format
 - `treatment-offset/` — Treatment offset entry with direction dropdowns, sign-flip, ISqrt magnitude
 
-### Clarion Simulator (Prolog) — `simulators/clarion/`
-- `unified/` — Unified simulator combining DCG parser + modular execution engine (104 tests, storage dispatch, scenario DSL, execution tracer with ML exports)
-- `lts/` — Clarion GUI and business logic as labeled transition systems, compared with the simulator on every explored transition (`test_lts.pl`)
-
-### ALGT Verification & Domain Models
-- `algt_tests/` — Formal verification of geometric algorithms (beam volume, mesh, margins)
+### Other Samples — `samples/`
+- `pascal/` — Pascal/Modula-2 corpus and the HelloMUZAQ form
+- `lazarus/` — Treatment-management app (Lazarus + PostgreSQL)
+- `llvm/` — LLVM IR files and the sources they were compiled from
+- `fsharp/` — F# language and domain demos
 - `domain_models/` — Logtalk domain models and workflows
   - `imaging_services/` — Image import manager, protocol definitions
   - `subject_image_domain_model/` — Subject image domain
   - `treatment_image_domain_model/` — Treatment image domain
   - `appointment_domain_model/` — Appointment domain
-- `model_checker/` — Concurrent operation verification
+
+### Experimental — `experimental/`
 - `mcp_servers/` — MCP server implementations
   - `prolog/` — Prolog MCP server
   - `erlang/` — Erlang MCP server
@@ -62,7 +80,7 @@ Review the output for any resources not in desired state and inform the user of 
 
 ### Supporting
 - `docs/` — Documentation
-- `run_tests.pl` — ALGT test runner
+- `tools/dcg_ebnf.pl` — Converts a DCG grammar to Mermaid railroad diagrams
 
 ## Execution Trace Comparison
 
@@ -76,14 +94,14 @@ Both sides emit `CALL ProcName(args) -> result` lines and are compared with `dif
 - Uses `init_session`/`call_procedure` from unified `clarion.pl` module
 - Outputs `CALL ProcName(args) -> result` format lines
 
-**Python side** (`clarion_projects/sensor-data/trace_sensorlib.py`):
+**Python side** (`samples/clarion/sensor-data/trace_sensorlib.py`):
 - `trace_call(lib, name, *args)` wraps each `ctypes` DLL call with logging
 - Outputs the same `CALL name(args) -> result` format
 
 **Comparison**:
 ```bash
-diff <(cd clarion_projects/sensor-data && python trace_sensorlib.py | grep "^CALL") \
-     <(cd simulators/clarion/unified && swipl -g "main,halt" trace_sensorlib.pl | grep "^CALL.*->")
+diff <(cd samples/clarion/sensor-data && python trace_sensorlib.py | grep "^CALL") \
+     <(cd simulators/clarion/unified && swipl -g "main,halt" traces/trace_sensorlib.pl | grep "^CALL.*->")
 ```
 
 ### Level 1b: CDB debugger traces (implemented)
@@ -103,14 +121,14 @@ Uses the Windows CDB debugger (from Windows SDK Debugging Tools) to set hardware
 5. `gu` (Go Up) executes the function to completion, then CDB reads the return value from `eax`
 6. The trace is normalized to `CALL ProcName(args) -> result` and compared with the Prolog interpreter
 
-**Key files** (`clarion_projects/sensor-data/`):
+**Key files** (`samples/clarion/sensor-data/`):
 - `cdb_breakpoints.txt` — CDB command script with breakpoint definitions
 - `cdb_trace_target.py` — Python script that loads the DLL (debuggee)
 - `compare_cdb_prolog.py` — Automated comparison: runs both CDB and Prolog, parses traces, diffs
 
 **Run the comparison**:
 ```bash
-cd clarion_projects/sensor-data
+cd samples/clarion/sensor-data
 python compare_cdb_prolog.py
 ```
 
@@ -142,8 +160,8 @@ Uses headless DLLs (FormLib, OffsetLib) that expose get/set operations on intern
 **Pattern**: Extract form logic into a DLL with exports like `Init`, `SetField(id, val)`, `CalcBtn`, `GetVar(id)`. CDB breaks on each export, reads args from the stack, captures return from `eax`.
 
 **Key projects**:
-- `clarion_projects/form-demo/` — FormLib with 5 variables (SensorID, Reading, Weight, Result, SensorType)
-- `clarion_projects/treatment-offset/` — OffsetLib with 10 variables including direction sign-flip and ISqrt magnitude
+- `samples/clarion/form-demo/` — FormLib with 5 variables (SensorID, Reading, Weight, Result, SensorType)
+- `samples/clarion/treatment-offset/` — OffsetLib with 10 variables including direction sign-flip and ISqrt magnitude
 
 **GUI-in-DLL pattern** (`OffsetForm.clw`): The WINDOW/ACCEPT loop runs inside a DLL procedure. Exported button handlers (OFDoCalc, OFDoClear) are called from the ACCEPT loop, so CDB traces each button click live during GUI interaction.
 
@@ -157,17 +175,17 @@ Insert `TraceLog('label')` calls at key points in `.clw` source, compare trace p
 
 ## Clarion Projects Detail
 
-### hello-world/ (`clarion_projects/`)
+### hello-world/ (`samples/clarion/`)
 Simple Clarion EXE that displays a message box. Uses `PROGRAM` keyword.
 
-### python-dll/ (`clarion_projects/`)
+### python-dll/ (`samples/clarion/`)
 Clarion DLL with exported functions called from Python via `ctypes`.
 
 **Key files:** `MathLib.clw`, `MathLib.cwproj`, `test_mathlib.py`
 
 **Build & test:**
 ```bash
-cd clarion_projects/python-dll
+cd samples/clarion/python-dll
 /c/Windows/Microsoft.NET/Framework/v4.0.30319/MSBuild.exe MathLib.cwproj
 cp ../hello-world/bin/ClaRUN.dll bin/
 ~/.pyenv/pyenv-win/versions/3.11.9-win32/python.exe test_mathlib.py
@@ -175,7 +193,7 @@ cp ../hello-world/bin/ClaRUN.dll bin/
 
 **Important:** Clarion 11 produces 32-bit DLLs, so a 32-bit Python is required (`3.11.9-win32`).
 
-### diagnosis-store/ (`clarion_projects/`)
+### diagnosis-store/ (`samples/clarion/`)
 Clarion DLL with DOS flat-file storage for cancer diagnosis records.
 
 **Key files:** `DiagnosisStore.clw`, `diagnosis_store.py`, `test_diagnosis_store.py`
@@ -185,24 +203,24 @@ Clarion DLL with DOS flat-file storage for cancer diagnosis records.
 - File drivers need `<Library>` (not `<FileDriver>`) in `.cwproj`
 - Struct passing: `LONG` pointer param + `MemCopy` via `RtlMoveMemory`
 
-### sensor-data/ (`clarion_projects/`)
+### sensor-data/ (`samples/clarion/`)
 Clarion DLL with DOS flat-file sensor readings, weighted average calculations, and record cleanup.
 
 **Key files:** `SensorLib.clw`, `test_sensorlib.py`, `trace_sensorlib.py`, `compare_cdb_prolog.py`, `cdb_breakpoints.txt`, `cdb_trace_target.py`
 
-### form-demo/ (`clarion_projects/`)
+### form-demo/ (`samples/clarion/`)
 Clarion EXE with a GUI form for sensor data entry. WINDOW/ACCEPT event loop.
 Also includes FormLib DLL for CDB variable-level tracing (Level 1c).
 
 **Key files:** `FormDemo.clw`, `FormDemo.cwproj`, `test_formdemo_gui.py`, `compare_traces.py`
 **FormLib files:** `FormLib.clw`, `FormLib.cwproj`, `cdb_breakpoints.txt`, `cdb_trace_target.py`, `compare_cdb_prolog.py`, `trace_formlib.pl`
 
-### form-cli/ (`clarion_projects/`)
+### form-cli/ (`samples/clarion/`)
 CLI version of FormDemo using EventReader.clw and .evt event files.
 
 **Key files:** `FormDemo_CLI.clw`, `EventReader.clw`, `FormDemo_CLI.cwproj`, `gui-to-cli.md`
 
-### treatment-offset/ (`clarion_projects/`)
+### treatment-offset/ (`samples/clarion/`)
 Treatment offset entry form with anterior/superior/lateral patient shifts, direction dropdowns with sign-flip normalization, and ISqrt magnitude calculation.
 
 **Key files:**
@@ -213,7 +231,7 @@ Treatment offset entry form with anterior/superior/lateral patient shifts, direc
 - `compare_cdb_prolog.py` — Automated CDB vs Prolog comparison
 - `run_form_dll.py` — Launch GUI form from DLL (standalone or under CDB)
 
-### odbc-store/ (`clarion_projects/`)
+### odbc-store/ (`samples/clarion/`)
 Clarion DLL with ODBC-based sensor reading storage using SQL Server.
 
 **Key files:** `OdbcStore.clw`, `setup_db.py`, `test_odbcstore.py`
@@ -238,10 +256,10 @@ Formal verification of geometric algorithms for medical imaging:
 ### Model Checker (`model_checker/`)
 Verifies interleaved concurrent operations to identify race conditions.
 
-### MCP Servers (`mcp_servers/`)
+### MCP Servers (`experimental/mcp_servers/`)
 Model Context Protocol server implementations for Claude Code integration (Prolog, Erlang, Elixir, Python).
 
-### Python DLL MCP Server (`mcp_servers/python_dll/`)
+### Python DLL MCP Server (`experimental/mcp_servers/python_dll/`)
 Python-based MCP server that wraps a Clarion DLL, exposing its exported functions as MCP tools. Uses ctypes for DLL interop and PE parsing for export discovery. No external dependencies beyond the Python standard library.
 
 **Key files:**
@@ -257,11 +275,11 @@ Python-based MCP server that wraps a Clarion DLL, exposing its exported function
 
 **Configuration:** `.mcp.json` in project root configures the server for Claude Code. Requires 32-bit Python (`3.11.9-win32`) since Clarion 11 produces 32-bit DLLs.
 
-**Default DLL:** MathLib.dll from `clarion_projects/python-dll/bin/`. Pass a different DLL path as `argv[1]` to wrap any Clarion DLL.
+**Default DLL:** MathLib.dll from `samples/clarion/python-dll/bin/`. Pass a different DLL path as `argv[1]` to wrap any Clarion DLL.
 
 **Run tests:**
 ```bash
-cd mcp_servers/python_dll
+cd experimental/mcp_servers/python_dll
 ~/.pyenv/pyenv-win/versions/3.11.9-win32/python.exe test_client.py
 ```
 

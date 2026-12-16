@@ -44,7 +44,7 @@ ex_call(S0, Proc, Args, R, S) :-
 % for a parse failure each procedure is parsed alone to name the one the
 % parser cannot read.
 ex_session(RelPath, S) :-
-    atom_concat('../../../clarion_projects/', RelPath, Path),
+    atom_concat('../../../samples/clarion/', RelPath, Path),
     read_file_to_string(Path, Src, []),
     file_directory_name(Path, Dir),
     Opts = [include_dirs([Dir])],
@@ -124,7 +124,7 @@ ex_proc_start(Line, Name) :-
     atom_string(Name, Name0).
 
 %------------------------------------------------------------
-% dH RT_MODEL plan review (clarion_projects/dh-rtmodel)
+% dH RT_MODEL plan review (samples/clarion/dh-rtmodel)
 % Features: string/real EQUATE, ITEMIZE+PRE, COMPILE, QUEUE+SORT,
 % CLASS,TYPE + NEW/DISPOSE + reference, ROUTINE with DATA, CASE OF
 % ranges, OROF, LOOP n TIMES, modulo, optional <param> + OMITTED,
@@ -204,7 +204,7 @@ test_example_rtmodel :-
     ], _).
 
 %------------------------------------------------------------
-% Medical: DiagnosisStore (clarion_projects/diagnosis-store)
+% Medical: DiagnosisStore (samples/clarion/diagnosis-store)
 % Features: *FILE parameter, UPPER/LEFT, string slice, NUMERIC,
 % DEFORMAT with a picture, VAL, NOT, STRPOS, BYTE,DIM,OVER a STRING,
 % '<13,10>', INSTRING step and start, YEAR/MONTH/DAY, :=:.
@@ -262,7 +262,7 @@ clarion_day(Y, M, D, Day) :-
     Day is round((T - T0) / 86400).
 
 %------------------------------------------------------------
-% RADAR terminal: RadarLib (clarion_projects/radar-term)
+% RADAR terminal: RadarLib (samples/clarion/radar-term)
 % Features: INCLUDE of an equates file, string/REAL/scientific EQUATEs,
 % ITEMIZE+PRE, COMPILE, BSHIFT, LOG10, CASE OF ranges + ELSIF, modulo,
 % SIN/COS, CHOOSE, ABS, INT, SQRT, *FILE parameter, local LIKE of a
@@ -339,7 +339,7 @@ test_example_radarlib :-
     ], _).
 
 %------------------------------------------------------------
-% RADAR modem: ModemLib (clarion_projects/radar-modem)
+% RADAR modem: ModemLib (samples/clarion/radar-modem)
 % Features: string EQUATE, DIM(EQUATE), STRING('...') initial value,
 % CLASS,TYPE used by reference with NEW/DISPOSE, LOOP WHILE on a method
 % result, NOT, ASSERT, hex literal, BAND/BOR/BXOR/BSHIFT, LOOP n TIMES,

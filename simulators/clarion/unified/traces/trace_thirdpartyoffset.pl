@@ -15,7 +15,7 @@
 :- use_module(ast_bridge).
 
 main :-
-    read_file_to_string('../../../clarion_projects/treatment-offset/ThirdPartyOffset.clw', Src, []),
+    read_file_to_string('../../../samples/clarion/treatment-offset/ThirdPartyOffset.clw', Src, []),
     format("=== ThirdPartyOffset Form Simulation ===~n~n"),
 
     % --- Test 1: Parse succeeds ---

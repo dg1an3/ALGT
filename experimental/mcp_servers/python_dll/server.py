@@ -270,7 +270,7 @@ def main():
         # Default: MathLib.dll from the python-dll Clarion project
         script_dir = os.path.dirname(os.path.abspath(__file__))
         dll_path = os.path.join(
-            script_dir, "..", "..", "clarion_projects", "python-dll", "bin", "MathLib.dll"
+            script_dir, "..", "..", "..", "samples", "clarion", "python-dll", "bin", "MathLib.dll"
         )
 
     dll_path = os.path.abspath(dll_path)

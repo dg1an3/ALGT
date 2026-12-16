@@ -159,7 +159,7 @@ Found by a parse-coverage survey:
 - **`A[i].Field`** read/assign produces `array_field/3`, bridged to `array_field_access/3` and `array_field_assign/4`. It is evaluated only when the element is a `group_val`; otherwise the read gives 0 and the assign warns.
 - **Keywords added:** `OROF`, `LIKE`, `EQUATE`.
 - **Simulator:** a colon name whose prefix matches no file, group or instance (`Copy:Record`, `A::B`) is stored as a plain variable (`get_var`/`set_var` fall back when the prefixed lookup fails).
-- **Tests:** `test_unified.pl` paths fixed (`../../../clarion_projects`). 49 file-based checks had been silently skipped. `run_test/1` now counts a test that throws or fails as FAIL.
+- **Tests:** `test_unified.pl` paths fixed (`../../../samples/clarion`). 49 file-based checks had been silently skipped. `run_test/1` now counts a test that throws or fails as FAIL.
 - **Local QUEUE/GROUP:** `bridge_locals` emits `local_decl(queue(...))` / `local_decl(group(...))`; `init_locals` initialises them via `init_globals`. Caveat: a local QUEUE is stored as a file_state and is not discarded when the procedure returns.
 - **NOT / `~expr`:** `not(E)` is bridged recursively, and `eval_full_expr(not(E))` evaluates the operand with `eval_full_expr`, so calls inside `~` work.
 - **Result:** `Some_Db.clw` parses and bridges with no unhandled-node warnings. Executing it still needs the dependent declarations and stubs.
@@ -229,7 +229,7 @@ Found by a parse-coverage survey:
 - **`native_method/6` hook** (multifile, in `simulator`): an embedding program implements a class's methods in Prolog. It is tried before the Clarion methods and gets the unevaluated arguments, so it can resolve overloads and write back through `*GROUP`/`*QUEUE`/`*FILE`/`*KEY` arguments. `eval_expr_st/4` (an alias of `eval_full_expr/4`) is exported for it.
 
 ### 17. Constructs from the project survey (2026-11-25)
-- **Survey:** 50 of the 56 `.clw` files under `clarion_projects/` parse. The other six need `INCLUDE`, untyped parameters, `?Ctl{PROP:x}` reads, `WINDOW` menus / `LIST`, or `REPORT`.
+- **Survey:** 50 of the 56 `.clw` files under `samples/clarion/` parse. The other six need `INCLUDE`, untyped parameters, `?Ctl{PROP:x}` reads, `WINDOW` menus / `LIST`, or `REPORT`.
 - **Constant expressions:** `DIM()`, `EQUATE()`, initial values and string lengths accept EQUATEs. The grammar leaves `const(Expr)`; `resolve_constants/2` replaces it after parsing and throws `unknown_constant` for a name with no EQUATE before its use.
 - **Declarations** may come before and after MAP. GROUP fields keep initial values (`field_init/3`, then `group_init/3`); on a RECORD or QUEUE they are ignored with a warning.
 - **Statements:** `*=` `/=`, compound assignment to array elements (`array_update/5`, index evaluated once), `LOOP BY` / `TIMES`, leading `;`, a procedure called without parentheses (the name must be the whole statement), `S[a:b]` and `S[i]` on strings.
@@ -240,7 +240,7 @@ Found by a parse-coverage survey:
 - **Limits:** arrays are lists, so large ones are slow (`DcInit` takes about 40 s; PenBeamIndens is not practical). `DIM` on a GROUP or RECORD field is parsed and dropped, except `GROUP,DIM(n),OVER(x)` (section 20).
 
 ### 18. Running the projects' DLL tests without the DLL (2026-11-25)
-- `python3 dll_standin/run_dll_test.py ../../../clarion_projects/dh-mtl/test_mtllib.py` runs a project's Python test with `ctypes` replaced, so `CDLL('X.dll')` runs `X.clw` in the simulator. Passing: OptimLib, MtlLib, RtModelLib, MathLib (CI runs these four).
+- `python3 dll_standin/run_dll_test.py ../../../samples/clarion/dh-mtl/test_mtllib.py` runs a project's Python test with `ctypes` replaced, so `CDLL('X.dll')` runs `X.clw` in the simulator. Passing: OptimLib, MtlLib, RtModelLib, MathLib (CI runs these four).
 - Numbers only: buffers, pointers and structures raise `NotImplementedError`.
 - A call the simulator cannot run stops the test. `--keep-going` returns 0 instead and always exits 1, because a check can pass by accident on that 0.
 
@@ -280,7 +280,7 @@ Tests: `test_form_gaps.pl` (one case per construct).
 - **Not yet:** an OVER group without DIM is still flattened (its fields have their own storage), and DIM on a group without OVER still simulates one element.
 
 ### 21. Declarations and literals from the shared include files (2026-12-11)
-Tests: `test_form_gaps.pl`; the examples `structures.clw`, `literals_and_builtins.clw` and `procedure_features.clw` in `clarion_projects/clarion_examples/`, whose `Demo()` results `test_example_demos` checks.
+Tests: `test_form_gaps.pl`; the examples `structures.clw`, `literals_and_builtins.clw` and `procedure_features.clw` in `samples/clarion/clarion_examples/`, whose `Demo()` results `test_example_demos` checks.
 - **Array fields in a FILE, GROUP or QUEUE:** `Name Type,DIM(n)` and `Name LIKE(x),DIM(n)` used to lose the DIM (a scalar field, silently). Now `expand_dim_fields/2` (after `resolve_constants/2`) turns each into a scalar overlay (`overlay_field`, see section 20) over a hidden field `Name$dim` declared just before it: a STRING for text elements, otherwise the internal type `BYTES`, which starts and CLEARs to zero bytes. So elements start at 0 (or spaces), `CLEAR`, `ADD`/`GET`, `=` and `:=:` carry them, and `SIZE` counts them. `Name Type,DIM(n),OVER(x)` is the same overlay over the sibling `x`. `LIKE(x),DIM(n)` takes the element type of `x` (a `PRE:Field` of a FILE, or of a GROUP/QUEUE with a PRE, or a global); an unknown `x` is a parse error (`like_dim`). Only one constant dimension (`dim_field` error otherwise). `Group.Field[i]` on a GROUP without PRE reaches the overlay `Group:Field`.
 - **Type EQUATEs:** `HANDLE EQUATE(UNSIGNED)` (also `SIGNED`, `BOOL`, and the plain types) makes `HANDLE` a type for globals, locals and structure fields (`resolve_type_aliases/2`, the first pass). `SIGNED`/`BOOL` are LONG, `UNSIGNED` is ULONG.
 - **Numbers:** binary `0101b` and octal `17o` / `17q` literals.

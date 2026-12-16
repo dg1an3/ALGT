@@ -56,7 +56,7 @@ The LTS is then realized as a production system:
 - The C/C++ interop layer is preserved through Erlang **NIFs** or **Ports**, keeping the numerical core untouched while the orchestration moves to the BEAM.
 - Bisimilarity between the Lazarus original, the Prolog LTS, and the Elixir system is checked by replaying recorded transaction-log + GUI-event traces through all three and diffing the observable label sequences — the same trace-comparison technique already proven against compiled Clarion DLLs (Levels 1, 1b, 1c in [CLAUDE.md](CLAUDE.md)).
 
-The Elixir host already exists in skeleton form under [mcp_servers/elixir/](mcp_servers/elixir/); the FreePascal/Lazarus MUZAQ source and the LTS extractor are the next pieces to land.
+The Elixir host already exists in skeleton form under [experimental/mcp_servers/elixir/](experimental/mcp_servers/elixir/); the FreePascal/Lazarus MUZAQ source and the LTS extractor are the next pieces to land.
 
 ---
 
@@ -81,11 +81,7 @@ ALGT/
 │   ├── ALGT_STRUCT_PROJ.pl            # Beam's-eye-view projection
 │   └── ALGT_SSD.pl                    # Source-to-surface distance
 │
-├── domain_models/                     # Logtalk domain models
-│   ├── imaging_services/              # Image import manager + protocols
-│   ├── subject_image_domain_model/
-│   ├── treatment_image_domain_model/
-│   └── appointment_domain_model/
+├── library/                           # Reusable vector, coordinate-system + DICOM predicates
 │
 ├── model_checker/                     # Concurrent-interleaving verifier
 │
@@ -94,42 +90,51 @@ ALGT/
 │   ├── pascal/unified/                # Object Pascal / Lazarus parser + interpreter (MUZAQ)
 │   ├── c34gl/                         #   - C3/4GL variant (prolog + web)
 │   ├── llvm/unified/                  # LLVM IR simulator (Pascal/RADAR target)
-│   ├── fsharp/unified/                # F# simulator
-│   └── common/                        # Shared simulator utilities
+│   └── fsharp/unified/                # F# simulator
 │
-├── pascal_samples/                    # Pascal/Lazarus sample corpus
-│   ├── modern-lazarus/                #   - HelloMUZAQ.{pas,lfm} round-trip target
-│   └── legacy/                        #   - ~404 TP / Modula-2 files (1985–1995)
+├── samples/                           # Source files used to test the simulators
+│   ├── clarion/                       # Real Clarion DLL/EXE test cases
+│   │   ├── hello-world, python-dll    #   - Smoke tests + Python ctypes interop
+│   │   ├── diagnosis-store, sensor-data #   - Flat-file CRUD + trace comparison
+│   │   ├── stats-calc, odbc-store     #   - Computation + SQL Server LocalDB
+│   │   ├── form-demo, form-cli        #   - GUI + EventReader CLI variant
+│   │   ├── treatment-offset           #   - Direction sign-flip + ISqrt magnitude
+│   │   ├── struct-demo, html_gen_demo #   - Struct marshalling + HTML rendering
+│   │   ├── qualified-names, mandelbrot #   - Language features + numeric demo
+│   │   ├── automata                   #   - State-machine examples
+│   │   ├── brimstone-{dose,kernel,optim} #   - Dose-calc port targets
+│   │   ├── dh-{graph,mtl,rtmodel,volume} #   - dH RT-planning library port targets
+│   │   ├── penbeam-{edit,edit-simple,indens} # Pen-beam editor ports
+│   │   ├── quickdraw-{3d,grafutil,types} #   - QuickDraw graphics ports
+│   │   ├── radar-{modem,picdb,term}   #   - RADAR Pascal ports
+│   │   ├── ssm-fuel                   #   - SSM Pascal port
+│   │   └── clarion_examples/          #   - Reference .clw syntax samples
+│   ├── pascal/                        # Pascal/Lazarus sample corpus
+│   │   ├── modern-lazarus/            #   - HelloMUZAQ.{pas,lfm} round-trip target
+│   │   └── legacy/                    #   - ~404 TP / Modula-2 files (1985–1995)
+│   ├── lazarus/                       # Treatment-management app (Lazarus + PostgreSQL)
+│   ├── llvm/                          # LLVM IR and the C/C++/Rust/Pascal/TypeScript it came from
+│   ├── fsharp/                        # F# verification & domain demos
+│   │   ├── fsharp_domain_demo
+│   │   ├── fsharp_features
+│   │   ├── fsharp_fuel_inventory
+│   │   ├── fsharp_hello_world
+│   │   └── fsharp_logic_lib
+│   └── domain_models/                 # Logtalk domain models
+│       ├── imaging_services/          # Image import manager + protocols
+│       ├── subject_image_domain_model/
+│       ├── treatment_image_domain_model/
+│       └── appointment_domain_model/
 │
-├── clarion_projects/                  # Real Clarion DLL/EXE test cases
-│   ├── hello-world, python-dll        #   - Smoke tests + Python ctypes interop
-│   ├── diagnosis-store, sensor-data   #   - Flat-file CRUD + trace comparison
-│   ├── stats-calc, odbc-store         #   - Computation + SQL Server LocalDB
-│   ├── form-demo, form-cli            #   - GUI + EventReader CLI variant
-│   ├── treatment-offset               #   - Direction sign-flip + ISqrt magnitude
-│   ├── struct-demo, html_gen_demo     #   - Struct marshalling + HTML rendering
-│   ├── qualified-names, mandelbrot    #   - Language features + numeric demo
-│   ├── automata                       #   - State-machine examples
-│   ├── brimstone-{dose,kernel,optim}  #   - Dose-calc port targets
-│   ├── dh-{graph,mtl,rtmodel,volume}  #   - dH RT-planning library port targets
-│   ├── penbeam-{edit,edit-simple,indens}  # Pen-beam editor ports
-│   ├── quickdraw-{3d,grafutil,types}  #   - QuickDraw graphics ports
-│   ├── radar-{modem,picdb,term}       #   - RADAR Pascal ports
-│   ├── ssm-fuel                       #   - SSM Pascal port
-│   └── clarion_examples/              #   - Reference .clw syntax samples
+├── tools/                             # Standalone developer utilities
+│   └── dcg_ebnf.pl                    #   - DCG rules → Mermaid railroad diagrams
 │
-├── fsharp_projects/                   # F# verification & domain demos
-│   ├── fsharp_domain_demo
-│   ├── fsharp_features
-│   ├── fsharp_fuel_inventory
-│   ├── fsharp_hello_world
-│   └── fsharp_logic_lib
-│
-├── mcp_servers/                       # Model Context Protocol servers
-│   ├── prolog/                        #   - SWI-Prolog MCP server
-│   ├── erlang/                        #   - Erlang MCP server
-│   ├── elixir/                        #   - Elixir MCP server (MUZAQ host)
-│   └── python_dll/                    #   - Python wrapper for Clarion DLLs
+├── experimental/                      # Not part of the core toolset
+│   └── mcp_servers/                   # Model Context Protocol servers
+│       ├── prolog/                    #   - SWI-Prolog MCP server
+│       ├── erlang/                    #   - Erlang MCP server
+│       ├── elixir/                    #   - Elixir MCP server (MUZAQ host)
+│       └── python_dll/                #   - Python wrapper for Clarion DLLs
 │
 ├── algt-devenv.dsc.yaml               # DSC v3 dev-environment spec
 ├── check_devenv.sh                    # Manual env check
@@ -182,7 +187,7 @@ swipl -s model_checker/model_checker.pl
 
 ### Sensor-data trace comparison (Prolog vs compiled DLL)
 ```bash
-cd clarion_projects/sensor-data
+cd samples/clarion/sensor-data
 python compare_cdb_prolog.py
 ```
 

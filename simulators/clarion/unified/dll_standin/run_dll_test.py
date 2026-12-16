@@ -1,6 +1,6 @@
 """Run a project's DLL test (or trace) against the simulator, without the DLL.
 
-    python3 run_dll_test.py [--keep-going] ../../../../clarion_projects/dh-mtl/test_mtllib.py
+    python3 run_dll_test.py [--keep-going] ../../../../samples/clarion/dh-mtl/test_mtllib.py
 
 The first call the simulator cannot run stops the test. With --keep-going such
 calls return 0 and the run goes on, but always ends with exit code 1: a check

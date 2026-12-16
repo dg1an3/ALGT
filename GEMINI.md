@@ -49,17 +49,9 @@ The unified simulator represents Clarion code as Prolog facts and rules:
 ## Repository Structure
 
 ```
-├── clarion_projects/              # Compiled Clarion projects
-│   ├── hello-world/               # Simple PROGRAM exe
-│   ├── python-dll/                # DLL with exported functions (Python ctypes)
-│   ├── diagnosis-store/           # DOS flat-file CRUD DLL
-│   ├── sensor-data/               # Sensor readings DLL, trace comparison
-│   ├── stats-calc/                # Statistical calculations DLL
-│   ├── odbc-store/                # ODBC DLL with SQL Server LocalDB
-│   ├── clarion_examples/          # Reference .clw files
-│   ├── form-demo/                 # GUI form + FormLib DLL for CDB tracing
-│   ├── form-cli/                  # CLI form with EventReader, .evt format
-│   └── treatment-offset/          # Treatment offset entry with sign-flip
+├── algt_tests/                    # Algorithm verification test suite
+├── library/                       # Reusable vector, coordinate-system & DICOM predicates
+├── model_checker/                 # Concurrent operation verification
 ├── simulators/clarion/            # Prolog Clarion simulator
 │   └── unified/                   # DCG parser + execution engine (104 tests)
 │       ├── clarion.pl             # Public API
@@ -82,17 +74,33 @@ The unified simulator represents Clarion code as Prolog facts and rules:
 │       ├── ui_simulation.pl       # UI simulation
 │       ├── web_server.pl          # Web server interface
 │       └── test_unified.pl        # Test suite
-├── algt_tests/                    # Algorithm verification test suite
-├── domain_models/                 # Logtalk domain models & workflows
-│   ├── imaging_services/          # Image import manager, contracts
-│   ├── subject_image_domain_model/
-│   ├── treatment_image_domain_model/
-│   └── appointment_domain_model/
-├── model_checker/                 # Concurrent operation verification
-├── mcp_servers/                   # MCP server implementations
-│   ├── prolog/                    # MCP server (Prolog)
-│   ├── erlang/                    # MCP server (Erlang)
-│   └── elixir/                    # MCP server (Elixir)
+├── samples/                       # Source files used to test the simulators
+│   ├── clarion/                   # Compiled Clarion projects
+│   │   ├── hello-world/               # Simple PROGRAM exe
+│   │   ├── python-dll/                # DLL with exported functions (Python ctypes)
+│   │   ├── diagnosis-store/           # DOS flat-file CRUD DLL
+│   │   ├── sensor-data/               # Sensor readings DLL, trace comparison
+│   │   ├── stats-calc/                # Statistical calculations DLL
+│   │   ├── odbc-store/                # ODBC DLL with SQL Server LocalDB
+│   │   ├── clarion_examples/          # Reference .clw files
+│   │   ├── form-demo/                 # GUI form + FormLib DLL for CDB tracing
+│   │   ├── form-cli/                  # CLI form with EventReader, .evt format
+│   │   └── treatment-offset/          # Treatment offset entry with sign-flip
+│   ├── pascal/                    # Pascal/Modula-2 corpus
+│   ├── lazarus/                   # Treatment-management Lazarus app
+│   ├── llvm/                      # LLVM IR and its sources
+│   ├── fsharp/                    # F# demos
+│   └── domain_models/             # Logtalk domain models & workflows
+│       ├── imaging_services/          # Image import manager, contracts
+│       ├── subject_image_domain_model/
+│       ├── treatment_image_domain_model/
+│       └── appointment_domain_model/
+├── tools/                         # Standalone utilities (dcg_ebnf.pl)
+├── experimental/
+│   └── mcp_servers/               # MCP server implementations
+│       ├── prolog/                    # MCP server (Prolog)
+│       ├── erlang/                    # MCP server (Erlang)
+│       └── elixir/                    # MCP server (Elixir)
 └── docs/
 ```
 

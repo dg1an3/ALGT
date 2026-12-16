@@ -82,8 +82,8 @@ handle_static(Request) :-
 
 fs_search_dirs(Dirs) :-
     Dirs = [
-        '../../../clarion_projects/treatment-offset/fsharp-ddd/TreatmentOffset.Domain',
-        '../../../clarion_projects/treatment-offset/fsharp-ddd/TreatmentOffset.Tests'
+        '../../../samples/clarion/treatment-offset/fsharp-ddd/TreatmentOffset.Domain',
+        '../../../samples/clarion/treatment-offset/fsharp-ddd/TreatmentOffset.Tests'
     ].
 
 find_fs_files(Files) :-

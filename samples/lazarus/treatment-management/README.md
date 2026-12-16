@@ -21,7 +21,7 @@ This is the first stage of a three-step modeling exercise:
 ## Repository Layout
 
 ```
-lazarus_projects/treatment-management/
+samples/lazarus/treatment-management/
   TreatmentMgmt.lpi              # Lazarus project file
   TreatmentMgmt.lpr              # program entry point
   src/
@@ -290,7 +290,7 @@ central `CASE EVENT() OF / CASE FIELD() OF` dispatcher.
 `Maintain → Tools → ACCEPT loop demo…` opens `uAcceptDemoForm`, a
 self-contained reference implementation. Every event the loop sees is
 written to `<temp>/accept_demo.evt` in a format compatible with
-`clarion_projects/form-cli/*.evt` so the planned Prolog DCG can replay
+`samples/clarion/form-cli/*.evt` so the planned Prolog DCG can replay
 either source uniformly.
 
 Event constants in `uClarionLoop`:

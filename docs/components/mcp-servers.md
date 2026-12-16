@@ -2,15 +2,16 @@
 title: MCP servers
 layout: default
 parent: Components
-nav_order: 6
+nav_order: 8
 ---
 
 # MCP servers
 
 Model Context Protocol server implementations that expose ALGT's capabilities as
-tools for AI-assistant integration (e.g. Claude Code).
+tools for AI-assistant integration (e.g. Claude Code). They are experimental and
+not part of the core toolset.
 
-**Location:** [`mcp_servers/`](https://github.com/dg1an3/ALGT/tree/main/mcp_servers)
+**Location:** [`experimental/mcp_servers/`](https://github.com/dg1an3/ALGT/tree/main/experimental/mcp_servers)
 
 | Server | Language | Role |
 |---|---|---|
@@ -27,7 +28,7 @@ A Python MCP server that wraps a Clarion DLL and exposes its exported functions
 as MCP tools, using `ctypes` for interop and PE parsing for export discovery. No
 external dependencies beyond the Python standard library.
 
-**Location:** [`mcp_servers/python_dll/`](https://github.com/dg1an3/ALGT/tree/main/mcp_servers/python_dll)
+**Location:** [`experimental/mcp_servers/python_dll/`](https://github.com/dg1an3/ALGT/tree/main/experimental/mcp_servers/python_dll)
 
 **Key files**
 
@@ -50,7 +51,7 @@ Claude Code. Requires 32-bit Python (`3.11.9-win32`) since Clarion 11 produces
 **Run the tests**
 
 ```bash
-cd mcp_servers/python_dll
+cd experimental/mcp_servers/python_dll
 ~/.pyenv/pyenv-win/versions/3.11.9-win32/python.exe test_client.py
 ```
 

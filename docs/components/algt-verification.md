@@ -44,10 +44,13 @@ Dosimetrist Workspace 2.0.
 ```bash
 # Run a single algorithm's verification
 swipl -s algt_tests/ALGT_BEAM_VOLUME.pl
-
-# The ALGT test runner (from the repository root)
-swipl run_tests.pl
 ```
+
+## Shared predicates
+
+[`library/`](https://github.com/dg1an3/ALGT/tree/main/library) holds the vector,
+coordinate-system and DICOM predicates copied from `algt_tests/pl/` for use
+elsewhere in the repository. The test suites still load their own copies.
 
 ## Related
 

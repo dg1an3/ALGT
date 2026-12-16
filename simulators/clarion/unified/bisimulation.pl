@@ -5,7 +5,7 @@
 %
 %   P = the Prolog interpreter (state/9 term in simulator_state.pl)
 %   C = the compiled Clarion DLL (observed via CDB traces and
-%       GetVar-style exports -- see clarion_projects/treatment-offset/
+%       GetVar-style exports -- see samples/clarion/treatment-offset/
 %       cdb_trace_target.py)
 %
 % A bisimulation R, a subset of S_P x S_C, is a relation such that
