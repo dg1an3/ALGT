@@ -44,6 +44,7 @@ Review the output for any resources not in desired state and inform the user of 
 
 ### Clarion Simulator (Prolog) — `simulators/clarion/`
 - `unified/` — Unified simulator combining DCG parser + modular execution engine (104 tests, storage dispatch, scenario DSL, execution tracer with ML exports)
+- `lts/` — Clarion GUI and business logic as labeled transition systems, compared with the simulator on every explored transition (`test_lts.pl`)
 
 ### ALGT Verification & Domain Models
 - `algt_tests/` — Formal verification of geometric algorithms (beam volume, mesh, margins)

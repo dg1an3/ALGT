@@ -55,6 +55,10 @@ jobs:
         working-directory: simulators/clarion/unified
         run: python3 check_example_coverage.py
 
+      - name: Check the LTS examples against their Clarion sources
+        working-directory: simulators/clarion/lts
+        run: swipl -g "main,halt" -t "halt(1)" test_lts.pl
+        
       - name: Build the clarion_sim pack, then install and run it
         working-directory: simulators/clarion/unified
         run: ./build_pack.sh --verify
