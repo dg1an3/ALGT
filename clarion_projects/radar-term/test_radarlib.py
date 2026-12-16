@@ -259,6 +259,22 @@ def main():
     check("LatestAtRange(4) is radar003 (index 2)", lib.RLLatestAtRange(4) == 2)
     check("LatestAtRange(1) is none after delete", lib.RLLatestAtRange(1) == 0)
 
+    # --- Picture expiry (radar004 is dated 2026-03-10) ---
+    print("Test: Picture expiry")
+    check("expiry crosses the month end", lib.RLPictureExpiry(3, 30) == 20260409)
+    check("expiry crosses the year end", lib.RLPictureExpiry(3, 300) == 20270104)
+    check("expiry of no picture", lib.RLPictureExpiry(99, 30) == -1)
+
+    # --- Storm ranking ---
+    print("Test: Storm ranking")
+    check("ClearEchoes", lib.RLClearEchoes() == 0)
+    check("no storms", lib.RLStormSector(1) == 0)
+    for cell, want in [((3, 2, 41), 0), ((7, 5, 57), 0), ((7, 1, 20), 0), ((2, 4, 41), 0),
+                       ((5, 1, 17), 0), ((9, 1, 30), -1), ((1, 6, 30), -1)]:
+        check(f"SetEcho{cell} = {want}", lib.RLSetEcho(*cell) == want)
+    ranks = [lib.RLStormSector(r) for r in range(0, 5)]
+    check("storm sectors, worst first", ranks == [0, 7, 2, 3, 0])
+
     # --- Echo intensity ---
     print("Test: Echo intensity")
     lib.RLReflectivityDbz.argtypes = [ctypes.c_double]

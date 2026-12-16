@@ -118,6 +118,18 @@ Idx         LONG          ! 1-based position in Pictures.dat
 Range       LONG
           END
 
+! Strongest echo (dBZ) of each sector and range ring of the current scan
+EchoGrid  SHORT,DIM(ECHO_SECTORS, ECHO_RINGS)
+
+! Sectors with weather, strongest first
+StormType QUEUE,TYPE
+Peak        LONG
+Sector      LONG
+          END
+
+StormQ    QUEUE(StormType),PRE(SQ)
+          END
+
   MAP
     MODULE('kernel32')
       MemCopy(LONG dest, LONG src, LONG len),RAW,PASCAL,NAME('RtlMoveMemory')
@@ -144,6 +156,11 @@ Range       LONG
     RLPointRangeKm(LONG dx, LONG dy),LONG,C,NAME('RLPointRangeKm'),EXPORT
     RLNewestPicture(),LONG,C,NAME('RLNewestPicture'),EXPORT
     RLLatestAtRange(LONG rangeCode),LONG,C,NAME('RLLatestAtRange'),EXPORT
+    RLPictureExpiry(LONG index, LONG keepDays),LONG,C,NAME('RLPictureExpiry'),EXPORT
+    RLClearEchoes(),LONG,C,NAME('RLClearEchoes'),EXPORT
+    RLSetEcho(LONG sector, LONG ring, LONG dbz),LONG,C,NAME('RLSetEcho'),EXPORT
+    RLStormSector(LONG rank),LONG,C,NAME('RLStormSector'),EXPORT
+    RankStorms(*StormType Q),PRIVATE
     CountRecs(*FILE F),LONG,PRIVATE
     LoadPicQueue(),PRIVATE
   END
@@ -520,3 +537,62 @@ Days LONG
   CODE
   Days = DATE(PIC:Month, PIC:Day, PIC:Year)
   PQ:Stamp = Days * 1440 + PIC:Hour * 60 + PIC:Minute
+
+! Date a picture may be deleted when pictures are kept for a number of
+! days, as YYYYMMDD; -1 when there is no such picture
+RLPictureExpiry Procedure(LONG index, LONG keepDays)
+Expires LONG
+  Code
+  If NOT INRANGE(index, 1, picCount) Then Return -1.
+  SET(PictureFile)
+  LOOP index TIMES
+    NEXT(PictureFile)
+    If ERRORCODE() Then Return -1.
+  END
+  PicBuf :=: PIC:Record
+  Expires = DATE(PB:Month, PB:Day, PB:Year) + keepDays
+  Return YEAR(Expires) * 10000 + MONTH(Expires) * 100 + DAY(Expires)
+
+! =============================================================================
+! Storm ranking: the operator is shown the sectors with weather, worst first
+! =============================================================================
+
+RLClearEchoes Procedure()
+  Code
+  LOOP S# = 1 TO MAXIMUM(EchoGrid, 1)
+    LOOP R# = 1 TO MAXIMUM(EchoGrid, 2)
+      EchoGrid[S#, R#] = 0
+    END
+  END
+  Return 0
+
+! Record an echo; a cell keeps its strongest one. -1 for a bad cell.
+RLSetEcho Procedure(LONG sector, LONG ring, LONG dbz)
+  Code
+  If NOT INRANGE(sector, 1, MAXIMUM(EchoGrid, 1)) Then Return -1.
+  If NOT INRANGE(ring, 1, MAXIMUM(EchoGrid, 2)) Then Return -1.
+  If dbz > EchoGrid[sector, ring] Then EchoGrid[sector, ring] = dbz.
+  Return 0
+
+! Sector with the rank-th strongest echo (the lower sector at a tie), 0 if
+! fewer sectors have weather (VIP level 1 or more)
+RLStormSector Procedure(LONG rank)
+  Code
+  RankStorms(StormQ)
+  If NOT INRANGE(rank, 1, RECORDS(StormQ)) Then Return 0.
+  GET(StormQ, rank)
+  Return SQ:Sector
+
+RankStorms Procedure(*StormType Q)
+S LONG
+R LONG
+  Code
+  FREE(Q)
+  LOOP S = 1 TO MAXIMUM(EchoGrid, 1)
+    Q.Sector = S
+    Q.Peak = 0
+    LOOP R = 1 TO MAXIMUM(EchoGrid, 2)
+      If EchoGrid[S, R] > Q.Peak Then Q.Peak = EchoGrid[S, R].
+    END
+    If RLVipLevel(Q.Peak) > 0 Then ADD(Q, -Q.Peak, Q.Sector).
+  END

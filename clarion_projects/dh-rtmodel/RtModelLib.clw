@@ -24,6 +24,12 @@ Avoid     EQUATE
 External  EQUATE
   END
 
+! --- Plan review findings, one bit each (PlanReviewFlags) ---
+REVIEW:NoBeams   EQUATE(00000001b)
+REVIEW:NoDose    EQUATE(00000010b)
+REVIEW:NoTarget  EQUATE(00000100b)
+REVIEW:Overlap   EQUATE(00001000b)
+
 ! --- Plan state ---
 PlActive      LONG(0)
 PlGridW       LONG(0)
@@ -71,6 +77,19 @@ BeamOrderQ    QUEUE,PRE(BOQ)
 Gantry          REAL
 Weight          REAL
 BeamIdx         LONG
+              END
+
+! --- Voxels shared by each pair of structures ---
+StOverlap     LONG,DIM(MAX_STRUCTURES, MAX_STRUCTURES)
+
+! --- Dose constraints, kept in priority order ---
+ConstraintType QUEUE,TYPE
+Priority        LONG
+StructIdx       LONG
+RxDose          REAL
+              END
+
+ConstraintQ   QUEUE(ConstraintType),PRE(CQ)
               END
 
 DoseStatCalls LONG(0)
@@ -121,7 +140,14 @@ Mean              PROCEDURE,REAL
     PlanGetMeanDose(),REAL,C,NAME('PlanGetMeanDose'),EXPORT
     PlanGetStructDoseStat(LONG sIdx, LONG statKind),REAL,C,NAME('PlanGetStructDoseStat'),EXPORT
     PlanCheckStructure(LONG sIdx, REAL rxDose),LONG,C,NAME('PlanCheckStructure'),EXPORT
+    PlanComputeOverlap(),LONG,C,NAME('PlanComputeOverlap'),EXPORT
+    PlanGetOverlap(LONG sIdx1, LONG sIdx2),LONG,C,NAME('PlanGetOverlap'),EXPORT
+    PlanReviewFlags(),LONG,C,NAME('PlanReviewFlags'),EXPORT
+    PlanAddConstraint(LONG priority, LONG sIdx, REAL rxDose),LONG,C,NAME('PlanAddConstraint'),EXPORT
+    PlanFirstFailure(),LONG,C,NAME('PlanFirstFailure'),EXPORT
+    PlanFractionDose(REAL totalDose, LONG fractions),REAL,C,NAME('PlanFractionDose'),EXPORT
     DoseStat(LONG statKind, <LONG sIdx>),REAL,PRIVATE
+    FirstFailure(*ConstraintType Q),LONG,PRIVATE
   END
 
 ! --- Helper: linear voxel index (1-based) ---
@@ -142,6 +168,7 @@ I     LONG
   PlGridD = gridD
   PlNumBeams = 0
   PlNumStructs = 0
+  FREE(ConstraintQ)
   LOOP I = 1 TO Total
     DensVoxels[I] = 0
     DoseVoxels[I] = 0
@@ -608,3 +635,99 @@ Thresh REAL
     IF DoseVoxels[I] >= Thresh THEN Covered += 1.
     IF DoseVoxels[I] > RegionMax THEN RegionMax = DoseVoxels[I].
   END
+
+! --- Structure overlap: voxels that belong to both structures of a pair ---
+! A target that overlaps an organ at risk cannot meet both constraints.
+! Returns the number of overlapping pairs.
+
+PlanComputeOverlap PROCEDURE()
+I      LONG
+J      LONG
+V      LONG
+NVox   LONG
+Shared LONG
+Pairs  LONG(0)
+  CODE
+  IF PlActive = 0 THEN RETURN -1.
+  NVox = PlGridW * PlGridH * PlGridD
+  LOOP I = 1 TO MAXIMUM(StOverlap, 1)
+    LOOP J = I TO MAXIMUM(StOverlap, 2)
+      Shared = 0
+      IF J <= PlNumStructs
+        LOOP V = 1 TO NVox
+          IF RegionVox[(I - 1) * MAX_VOX + V] > 0 AND RegionVox[(J - 1) * MAX_VOX + V] > 0
+            Shared += 1
+          END
+        END
+      END
+      StOverlap[I, J] = Shared
+      StOverlap[J, I] = Shared
+      IF I <> J AND Shared > 0 THEN Pairs += 1.
+    END
+  END
+  RETURN Pairs
+
+! Voxels shared by two structures at the last PlanComputeOverlap; a
+! structure paired with itself gives its size. -2 for a bad structure.
+
+PlanGetOverlap PROCEDURE(LONG sIdx1, LONG sIdx2)
+  CODE
+  IF NOT INRANGE(sIdx1, 1, PlNumStructs) THEN RETURN -2.
+  IF NOT INRANGE(sIdx2, 1, PlNumStructs) THEN RETURN -2.
+  RETURN StOverlap[sIdx1, sIdx2]
+
+! --- Review flags: what would stop this plan from being reviewed ---
+
+PlanReviewFlags PROCEDURE()
+Flags   LONG(0)
+Targets LONG(0)
+I       LONG
+  CODE
+  IF PlActive = 0 THEN RETURN -1.
+  IF PlNumBeams = 0 THEN Flags = BOR(Flags, REVIEW:NoBeams).
+  IF PlanGetMaxDose() = 0 THEN Flags = BOR(Flags, REVIEW:NoDose).
+  LOOP I = 1 TO PlNumStructs
+    IF StType[I] = STYPE:Target THEN Targets += 1.
+  END
+  IF Targets = 0 THEN Flags = BOR(Flags, REVIEW:NoTarget).
+  IF PlanComputeOverlap() > 0 THEN Flags = BOR(Flags, REVIEW:Overlap).
+  RETURN Flags
+
+! --- Dose constraints in priority order (1 = most important) ---
+! Returns the number of constraints.
+
+PlanAddConstraint PROCEDURE(LONG priority, LONG sIdx, REAL rxDose)
+  CODE
+  IF PlActive = 0 THEN RETURN -1.
+  IF NOT INRANGE(sIdx, 1, PlNumStructs) THEN RETURN -2.
+  IF rxDose <= 0 THEN RETURN -3.
+  CQ:Priority = priority
+  CQ:StructIdx = sIdx
+  CQ:RxDose = rxDose
+  ADD(ConstraintQ, CQ:Priority)
+  RETURN RECORDS(ConstraintQ)
+
+! Structure of the most important constraint that is not met, 0 if all are
+
+PlanFirstFailure PROCEDURE()
+  CODE
+  IF PlActive = 0 THEN RETURN -1.
+  RETURN FirstFailure(ConstraintQ)
+
+FirstFailure PROCEDURE(*ConstraintType Q)
+I LONG
+  CODE
+  LOOP I = 1 TO RECORDS(Q)
+    GET(Q, I)
+    IF PlanCheckStructure(Q.StructIdx, Q.RxDose) <> 0 THEN RETURN Q.StructIdx.
+  END
+  RETURN 0
+
+! --- Dose per fraction, to the 0.01 Gy that is prescribed and recorded ---
+
+PlanFractionDose PROCEDURE(REAL totalDose, LONG fractions)
+PerFraction DECIMAL(7,2)
+  CODE
+  IF totalDose <= 0 OR fractions < 1 THEN RETURN 0.
+  PerFraction = totalDose / fractions
+  RETURN PerFraction

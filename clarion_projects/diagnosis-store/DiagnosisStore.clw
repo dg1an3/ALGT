@@ -32,6 +32,8 @@ ApprovedBy    CSTRING(64)
 ApprovedDate  LONG
           END
 
+CRLF      EQUATE('<13,10>')      ! line break inside a Description
+
 NextID    LONG(0)
 FilePos   LONG(0)
 
@@ -50,6 +52,11 @@ FilePos   LONG(0)
     DSListByPatient(LONG,LONG,LONG,LONG),LONG,C,NAME('DSListByPatient'),EXPORT
     DSCountDiagnoses(),LONG,C,NAME('DSCountDiagnoses'),EXPORT
     DSIcdCategory(*CSTRING),LONG,C,NAME('DSIcdCategory'),EXPORT
+    DSIcdCheckNumber(*CSTRING),LONG,C,NAME('DSIcdCheckNumber'),EXPORT
+    DSStageDigit(*CSTRING),LONG,C,NAME('DSStageDigit'),EXPORT
+    DSDescriptionLines(*CSTRING),LONG,C,NAME('DSDescriptionLines'),EXPORT
+    DSAgeAt(LONG,LONG),LONG,C,NAME('DSAgeAt'),EXPORT
+    DSAmendDiagnosis(LONG),LONG,C,NAME('DSAmendDiagnosis'),EXPORT
     CountRecords(*FILE F),LONG,PRIVATE
   END
 
@@ -239,3 +246,73 @@ Digits  STRING(2)
   IF Letter < 'A' OR Letter > 'Z' THEN RETURN -1.
   IF NOT NUMERIC(Digits) THEN RETURN -1.
   RETURN (VAL(Letter) - VAL('A') + 1) * 100 + DEFORMAT(Digits, @n2)
+
+! Check number of an ICD code, for codes copied by hand: each character's
+! code times its position, modulo 97. Any one wrong character and any swap
+! of two neighbours changes it. Leading blanks and case do not matter.
+DSIcdCheckNumber PROCEDURE(*CSTRING icdCode)
+Txt     STRING(8)
+Ch      BYTE,DIM(8),OVER(Txt)
+Sum     LONG(0)
+I       LONG
+  CODE
+  Txt = UPPER(LEFT(icdCode))
+  LOOP I = 1 TO MAXIMUM(Ch, 1)
+    Sum += I * Ch[I]
+  END
+  RETURN Sum % 97
+
+! The number in a T, N or M stage: 2 for 'T2a' or 'pT2a'. -1 when the
+! stage has none ('TX', 'Tis') or is not a stage.
+DSStageDigit PROCEDURE(*CSTRING stage)
+  CODE
+  IF STRPOS(stage, '^[cpyr]*[TNM][0-4]', Match:Regular + Match:NoCase) = 0 THEN RETURN -1.
+  RETURN VAL(SUB(stage, STRPOS(stage, '[0-4]'), 1)) - VAL('0')
+
+! Lines in a description, which may hold line breaks; 0 when it is empty
+DSDescriptionLines PROCEDURE(*CSTRING desc)
+Lines   LONG(1)
+P       LONG(1)
+  CODE
+  IF LEN(desc) = 0 THEN RETURN 0.
+  LOOP
+    P = INSTRING(CRLF, desc, 1, P)
+    IF P = 0 THEN BREAK.
+    Lines += 1
+    P += LEN(CRLF)
+  END
+  RETURN Lines
+
+! Age in whole years on a date, such as the age at diagnosis. Someone born
+! on 29 February turns a year older on 1 March of a common year.
+! -1 when a date is missing or the birth date is the later one.
+DSAgeAt PROCEDURE(LONG birthDate, LONG onDate)
+Age     LONG
+  CODE
+  IF birthDate <= 0 OR onDate < birthDate THEN RETURN -1.
+  Age = YEAR(onDate) - YEAR(birthDate)
+  IF MONTH(onDate) * 100 + DAY(onDate) < MONTH(birthDate) * 100 + DAY(birthDate)
+    Age -= 1
+  END
+  RETURN Age
+
+! An approved diagnosis cannot be updated. Amending it adds a draft with
+! the same clinical fields, to be edited and approved; the approved record
+! stays. Returns the new record's ID, -3 when the record is not approved.
+DSAmendDiagnosis PROCEDURE(LONG id)
+  CODE
+  FilePos = FindRecord(id)
+  IF FilePos = 0 THEN RETURN -1.
+  GET(DiagFile, FilePos)
+  IF ERRORCODE() THEN RETURN -1.
+  IF DX:Status <> 1 THEN RETURN -3.
+  DiagBuf :=: DX:Record
+  DB:RecordID = NextID
+  DB:Status = 0
+  DB:ApprovedBy = ''
+  DB:ApprovedDate = 0
+  NextID += 1
+  DX:Record :=: DiagBuf
+  ADD(DiagFile)
+  IF ERRORCODE() THEN RETURN -2.
+  RETURN DB:RecordID

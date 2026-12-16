@@ -80,6 +80,9 @@ gap('global LIKE(PRE:Field) named with the prefix',
 gap('ADD(Queue, Key) inserts in key order',
     "Q QUEUE,PRE(Q)\nK LONG\n END\n", "", "",
     "  Q:K = 3\n  ADD(Q, Q:K)\n  Q:K = 1\n  ADD(Q, Q:K)\n  Q:K = 2\n  ADD(Q, Q:K)\n  GET(Q, 1)\n  A# = Q:K\n  GET(Q, 3)\n  RETURN(A# * 10 + Q:K)\n", "", 13).
+gap('ADD(Queue, -Key, Key) inserts in descending order, then ascending at a tie',
+    "Q QUEUE,PRE(Q)\nK LONG\nN LONG\n END\n", "", "",
+    "  Q:K = 1\n  Q:N = 4\n  ADD(Q, -Q:K, Q:N)\n  Q:K = 3\n  Q:N = 2\n  ADD(Q, -Q:K, Q:N)\n  Q:N = 1\n  ADD(Q, -Q:K, Q:N)\n  GET(Q, 1)\n  A# = Q:K * 10 + Q:N\n  GET(Q, 3)\n  RETURN(A# * 100 + Q:K * 10 + Q:N)\n", "", 3114).
 gap('MAXIMUM(array, 1)',
     "A LONG,DIM(7)\n", "", "", "  RETURN(MAXIMUM(A, 1))\n", "", 7).
 gap('DIM(a,b) array, A[i,j] and MAXIMUM per dimension',

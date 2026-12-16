@@ -120,8 +120,10 @@ MainWin WINDOW('PenBeam Edit'),AT(,,800,500),SYSTEM,MAX,RESIZE
     OF ?MenuExit
       BREAK
     OF ?MenuTestData
+      SETCURSOR(CURSOR:Wait)      ! 99 beams of 64 x 64 voxels take a while
       GenerateTestData()
       UpdateDisplay()
+      SETCURSOR()
     END
   END
   IF DataLoaded = 1

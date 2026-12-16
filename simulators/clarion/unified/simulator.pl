@@ -978,6 +978,9 @@ builtin_args(_, [], State, State, []).
 % SORT keys: the parser reads "-Key" as 0 - Key; keep it as a descending key, not a number
 builtin_args('SORT', [binop(-, number(0), var(Key))|Args], StateIn, StateOut, [neg(var(Key))|Args1]) :- !,
     builtin_args('SORT', Args, StateIn, StateOut, Args1).
+% ADD(Queue, -Key, ...) too; its first argument is the queue, so a file's ADD is not affected
+builtin_args('ADD', [binop(-, number(0), var(Key))|Args], StateIn, StateOut, [neg(var(Key))|Args1]) :- !,
+    builtin_args('ADD', Args, StateIn, StateOut, Args1).
 builtin_args(UName, [Arg0|Args], StateIn, StateOut, [Arg1|Args1]) :-
     ( about_the_name(UName) -> Arg = Arg0 ; resolve_ref_arg(Arg0, StateIn, Arg) ),
     ( simple_arg(Arg)

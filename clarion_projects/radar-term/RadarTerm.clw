@@ -200,6 +200,7 @@ RefreshPictureList PROCEDURE()
 Cnt LONG
 I   LONG
   CODE
+  SETCURSOR(CURSOR:Wait)                ! RLGetPicture reads the file from the start
   FREE(PictureQ)
   Cnt = RLGetPictureCount()
   LOOP I = 1 TO Cnt
@@ -216,6 +217,7 @@ I   LONG
       ADD(PictureQ)
     END
   END
+  SETCURSOR()
 
 RefreshParamDisplay PROCEDURE()
   CODE
