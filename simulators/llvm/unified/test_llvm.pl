@@ -51,7 +51,7 @@ test(parse_comment_skip) :-
     parse_llvm(Source, module([], [], [define(i(32), one, [], _)])).
 
 test(parse_file) :-
-    parse_llvm_file('samples/add.ll', module(_, Declares, Defines)),
+    parse_llvm_file('../../../samples/llvm/add.ll', module(_, Declares, Defines)),
     length(Defines, 7),
     length(Declares, 1).
 
@@ -199,55 +199,55 @@ test(exec_void_return) :-
 :- end_tests(llvm_simulator).
 
 % ============================================================
-% Integration tests — using samples/add.ll file
+% Integration tests — using samples/llvm/add.ll file
 % ============================================================
 
 :- begin_tests(llvm_integration).
 
 test(file_add) :-
-    init_session_from_file('samples/add.ll', Session),
+    init_session_from_file('../../../samples/llvm/add.ll', Session),
     call_function(Session, add, [10.0, 20.0], Result, _),
     Result =:= 30.0.
 
 test(file_multiply) :-
-    init_session_from_file('samples/add.ll', Session),
+    init_session_from_file('../../../samples/llvm/add.ll', Session),
     call_function(Session, multiply, [6.0, 7.0], Result, _),
     Result =:= 42.0.
 
 test(file_quadratic) :-
     % f(x) = 3x^2 + 2x + 1, f(3) = 27 + 6 + 1 = 34
-    init_session_from_file('samples/add.ll', Session),
+    init_session_from_file('../../../samples/llvm/add.ll', Session),
     call_function(Session, quadratic, [3.0], Result, _),
     Result =:= 34.0.
 
 test(file_abs_positive) :-
-    init_session_from_file('samples/add.ll', Session),
+    init_session_from_file('../../../samples/llvm/add.ll', Session),
     call_function(Session, abs_i32, [42], Result, _),
     Result =:= 42.
 
 test(file_abs_negative) :-
-    init_session_from_file('samples/add.ll', Session),
+    init_session_from_file('../../../samples/llvm/add.ll', Session),
     call_function(Session, abs_i32, [-7], Result, _),
     Result =:= 7.
 
 test(file_max_double) :-
-    init_session_from_file('samples/add.ll', Session),
+    init_session_from_file('../../../samples/llvm/add.ll', Session),
     call_function(Session, max_double, [3.14, 2.71], Result, _),
     Result =:= 3.14.
 
 test(file_distance) :-
     % sqrt(3^2 + 4^2) = 5.0
-    init_session_from_file('samples/add.ll', Session),
+    init_session_from_file('../../../samples/llvm/add.ll', Session),
     call_function(Session, distance, [3.0, 4.0], Result, _),
     abs(Result - 5.0) < 1e-10.
 
 test(file_factorial) :-
-    init_session_from_file('samples/add.ll', Session),
+    init_session_from_file('../../../samples/llvm/add.ll', Session),
     call_function(Session, factorial, [5], Result, _),
     Result =:= 120.
 
 test(session_multiple_calls) :-
-    init_session_from_file('samples/add.ll', Session0),
+    init_session_from_file('../../../samples/llvm/add.ll', Session0),
     call_function(Session0, add, [1.0, 2.0], R1, Session1),
     R1 =:= 3.0,
     call_function(Session1, multiply, [R1, 10.0], R2, _),
@@ -262,81 +262,81 @@ test(session_multiple_calls) :-
 :- begin_tests(llvm_vecmat).
 
 test(parse_mathutil_ll) :-
-    parse_llvm_file('samples/mathutil.ll', module(Globals, Declares, Defines)),
+    parse_llvm_file('../../../samples/llvm/mathutil.ll', module(Globals, Declares, Defines)),
     length(Globals, 1),
     length(Declares, 5),
     length(Defines, 6).
 
 test(is_approx_equal_true) :-
-    init_session_from_file('samples/mathutil.ll', S),
+    init_session_from_file('../../../samples/llvm/mathutil.ll', S),
     call_function(S, 'IsApproxEqual_double', [1.0, 1.000001, 1e-5], R, _),
     R =:= 1.
 
 test(is_approx_equal_false) :-
-    init_session_from_file('samples/mathutil.ll', S),
+    init_session_from_file('../../../samples/llvm/mathutil.ll', S),
     call_function(S, 'IsApproxEqual_double', [1.0, 2.0, 1e-5], R, _),
     R =:= 0.
 
 test(gauss_at_zero) :-
-    init_session_from_file('samples/mathutil.ll', S),
+    init_session_from_file('../../../samples/llvm/mathutil.ll', S),
     call_function(S, 'Gauss_double', [0.0, 1.0], R, _),
     % Gauss(0, 1) = 1 / sqrt(2*PI) ≈ 0.3989
     abs(R - 0.3989422804014327) < 1e-10.
 
 test(gauss_symmetry) :-
-    init_session_from_file('samples/mathutil.ll', S),
+    init_session_from_file('../../../samples/llvm/mathutil.ll', S),
     call_function(S, 'Gauss_double', [1.0, 1.0], R1, _),
     call_function(S, 'Gauss_double', [-1.0, 1.0], R2, _),
     abs(R1 - R2) < 1e-10.
 
 test(gauss2d_at_origin) :-
-    init_session_from_file('samples/mathutil.ll', S),
+    init_session_from_file('../../../samples/llvm/mathutil.ll', S),
     call_function(S, 'Gauss2D_double', [0.0, 0.0, 1.0, 1.0], R, _),
     % Gauss2D at origin with sx=sy=1
     abs(R - 0.3989422804014327) < 1e-10.
 
 test(gauss2d_isotropic) :-
     % Gauss2D(x,0,s,s) should equal Gauss(x,s) * normalizing factor
-    init_session_from_file('samples/mathutil.ll', S),
+    init_session_from_file('../../../samples/llvm/mathutil.ll', S),
     call_function(S, 'Gauss2D_double', [1.0, 0.0, 2.0, 2.0], R, _),
     R > 0.0.
 
 test(dgauss2d_dx_at_origin) :-
     % Derivative at x=0 should be 0 (peak of gaussian)
-    init_session_from_file('samples/mathutil.ll', S),
+    init_session_from_file('../../../samples/llvm/mathutil.ll', S),
     call_function(S, 'dGauss2D_dx_double', [0.0, 0.0, 1.0, 1.0], R, _),
     abs(R) < 1e-10.
 
 test(dgauss2d_dy_at_origin) :-
-    init_session_from_file('samples/mathutil.ll', S),
+    init_session_from_file('../../../samples/llvm/mathutil.ll', S),
     call_function(S, 'dGauss2D_dy_double', [0.0, 0.0, 1.0, 1.0], R, _),
     abs(R) < 1e-10.
 
 test(dgauss2d_dx_negative_slope) :-
     % Derivative at x>0 should be negative (gaussian decreasing)
-    init_session_from_file('samples/mathutil.ll', S),
+    init_session_from_file('../../../samples/llvm/mathutil.ll', S),
     call_function(S, 'dGauss2D_dx_double', [1.0, 0.0, 1.0, 1.0], R, _),
     R < 0.0.
 
 test(angle_from_sincos_zero) :-
-    init_session_from_file('samples/mathutil.ll', S),
+    init_session_from_file('../../../samples/llvm/mathutil.ll', S),
     call_function(S, 'AngleFromSinCos_double', [0.0, 1.0], R, _),
     abs(R) < 1e-10.
 
 test(angle_from_sincos_pi_half) :-
-    init_session_from_file('samples/mathutil.ll', S),
+    init_session_from_file('../../../samples/llvm/mathutil.ll', S),
     Pi_2 is pi / 2,
     call_function(S, 'AngleFromSinCos_double', [1.0, 0.0], R, _),
     abs(R - Pi_2) < 1e-10.
 
 test(angle_from_sincos_pi) :-
-    init_session_from_file('samples/mathutil.ll', S),
+    init_session_from_file('../../../samples/llvm/mathutil.ll', S),
     Pi is pi,
     call_function(S, 'AngleFromSinCos_double', [0.0, -1.0], R, _),
     abs(R - Pi) < 1e-10.
 
 test(angle_from_sincos_three_pi_half) :-
-    init_session_from_file('samples/mathutil.ll', S),
+    init_session_from_file('../../../samples/llvm/mathutil.ll', S),
     ThreePi2 is 3 * pi / 2,
     call_function(S, 'AngleFromSinCos_double', [-1.0, 0.0], R, _),
     abs(R - ThreePi2) < 1e-10.
@@ -350,20 +350,20 @@ test(angle_from_sincos_three_pi_half) :-
 :- begin_tests(llvm_vectorbase).
 
 test(parse_vectorbase_ll) :-
-    parse_llvm_file('samples/vectorbase.ll', module(Globals, Declares, Defines)),
+    parse_llvm_file('../../../samples/llvm/vectorbase.ll', module(Globals, Declares, Defines)),
     length(Globals, NG), NG >= 1,
     length(Declares, ND), ND >= 5,
     length(Defines, NF), NF >= 10.
 
 test(vec3_init_and_get_dim) :-
-    init_session_from_file('samples/vectorbase.ll', S0),
+    init_session_from_file('../../../samples/llvm/vectorbase.ll', S0),
     llvm_state:alloc_bytes(32, Addr, S0, S1),
     call_function(S1, 'Vec3_init', [Addr, 1.0, 2.0, 3.0], _, S2),
     call_function(S2, 'Vec3_getDim', [Addr], R, _),
     R =:= 3.
 
 test(vec3_init_and_get_element) :-
-    init_session_from_file('samples/vectorbase.ll', S0),
+    init_session_from_file('../../../samples/llvm/vectorbase.ll', S0),
     llvm_state:alloc_bytes(32, Addr, S0, S1),
     call_function(S1, 'Vec3_init', [Addr, 10.0, 20.0, 30.0], _, S2),
     call_function(S2, 'Vec3_getElement', [Addr, 0], R0, _),
@@ -372,14 +372,14 @@ test(vec3_init_and_get_element) :-
     R0 =:= 10.0, R1 =:= 20.0, R2 =:= 30.0.
 
 test(vec3_getlength_345) :-
-    init_session_from_file('samples/vectorbase.ll', S0),
+    init_session_from_file('../../../samples/llvm/vectorbase.ll', S0),
     llvm_state:alloc_bytes(32, Addr, S0, S1),
     call_function(S1, 'Vec3_init', [Addr, 3.0, 4.0, 0.0], _, S2),
     call_function(S2, 'Vec3_getLength', [Addr], R, _),
     abs(R - 5.0) < 1e-10.
 
 test(vec3_getlength_123) :-
-    init_session_from_file('samples/vectorbase.ll', S0),
+    init_session_from_file('../../../samples/llvm/vectorbase.ll', S0),
     llvm_state:alloc_bytes(32, Addr, S0, S1),
     call_function(S1, 'Vec3_init', [Addr, 1.0, 2.0, 3.0], _, S2),
     call_function(S2, 'Vec3_getLength', [Addr], R, _),
@@ -387,7 +387,7 @@ test(vec3_getlength_123) :-
     abs(R - Expected) < 1e-10.
 
 test(vec3_dot_orthogonal) :-
-    init_session_from_file('samples/vectorbase.ll', S0),
+    init_session_from_file('../../../samples/llvm/vectorbase.ll', S0),
     llvm_state:alloc_bytes(32, A1, S0, S1),
     llvm_state:alloc_bytes(32, A2, S1, S2),
     call_function(S2, 'Vec3_init', [A1, 1.0, 0.0, 0.0], _, S3),
@@ -396,7 +396,7 @@ test(vec3_dot_orthogonal) :-
     abs(R) < 1e-10.
 
 test(vec3_dot_parallel) :-
-    init_session_from_file('samples/vectorbase.ll', S0),
+    init_session_from_file('../../../samples/llvm/vectorbase.ll', S0),
     llvm_state:alloc_bytes(32, A1, S0, S1),
     llvm_state:alloc_bytes(32, A2, S1, S2),
     call_function(S2, 'Vec3_init', [A1, 1.0, 2.0, 3.0], _, S3),
@@ -406,7 +406,7 @@ test(vec3_dot_parallel) :-
     abs(R - 32.0) < 1e-10.
 
 test(vec3_normalize) :-
-    init_session_from_file('samples/vectorbase.ll', S0),
+    init_session_from_file('../../../samples/llvm/vectorbase.ll', S0),
     llvm_state:alloc_bytes(32, Addr, S0, S1),
     call_function(S1, 'Vec3_init', [Addr, 3.0, 4.0, 0.0], _, S2),
     call_function(S2, 'Vec3_normalize', [Addr], _, S3),
@@ -418,7 +418,7 @@ test(vec3_normalize) :-
     abs(Z) < 1e-10.
 
 test(vec3_add) :-
-    init_session_from_file('samples/vectorbase.ll', S0),
+    init_session_from_file('../../../samples/llvm/vectorbase.ll', S0),
     llvm_state:alloc_bytes(32, A1, S0, S1),
     llvm_state:alloc_bytes(32, A2, S1, S2),
     llvm_state:alloc_bytes(32, AR, S2, S3),
@@ -431,7 +431,7 @@ test(vec3_add) :-
     X =:= 11.0, Y =:= 22.0, Z =:= 33.0.
 
 test(vec3_scale) :-
-    init_session_from_file('samples/vectorbase.ll', S0),
+    init_session_from_file('../../../samples/llvm/vectorbase.ll', S0),
     llvm_state:alloc_bytes(32, Addr, S0, S1),
     call_function(S1, 'Vec3_init', [Addr, 1.0, 2.0, 3.0], _, S2),
     call_function(S2, 'Vec3_scale', [Addr, 2.5], _, S3),
@@ -441,7 +441,7 @@ test(vec3_scale) :-
     X =:= 2.5, Y =:= 5.0, Z =:= 7.5.
 
 test(vec3_cross) :-
-    init_session_from_file('samples/vectorbase.ll', S0),
+    init_session_from_file('../../../samples/llvm/vectorbase.ll', S0),
     llvm_state:alloc_bytes(32, A1, S0, S1),
     llvm_state:alloc_bytes(32, A2, S1, S2),
     llvm_state:alloc_bytes(32, AR, S2, S3),
@@ -457,7 +457,7 @@ test(vec3_cross) :-
 
 test(vec3_normalize_length_one) :-
     % After normalize, length should be 1.0
-    init_session_from_file('samples/vectorbase.ll', S0),
+    init_session_from_file('../../../samples/llvm/vectorbase.ll', S0),
     llvm_state:alloc_bytes(32, Addr, S0, S1),
     call_function(S1, 'Vec3_init', [Addr, 1.0, 2.0, 3.0], _, S2),
     call_function(S2, 'Vec3_normalize', [Addr], _, S3),

@@ -1,6 +1,6 @@
 # ModemLib line control
 
-- **Source:** [`ModemLib.clw`](../../../clarion_projects/radar-modem/ModemLib.clw)
+- **Source:** [`ModemLib.clw`](../../../samples/clarion/radar-modem/ModemLib.clw)
 - **Model:** [`modem.pl`](modem.pl)
 - **Kind:** business logic. A label is an exported procedure call and its result, `Action/Result`.
 

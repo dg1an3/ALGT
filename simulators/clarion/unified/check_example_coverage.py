@@ -5,7 +5,7 @@
 
 ALGT's simulator is evidence about legacy medical-device code only where that
 code uses a feature the simulator runs. So every simulator feature should be
-used by two kinds of example project in clarion_projects/:
+used by two kinds of example project in samples/clarion/:
 
   medical  the dH ports (dh-*) and the other medical examples
   RADAR    the radar terminal, modem and picture database
@@ -27,7 +27,7 @@ import re
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-PROJECTS = os.path.normpath(os.path.join(HERE, '..', '..', '..', 'clarion_projects'))
+PROJECTS = os.path.normpath(os.path.join(HERE, '..', '..', '..', 'samples', 'clarion'))
 
 GROUPS = {
     'medical': ['dh-volume', 'dh-rtmodel', 'dh-mtl', 'dh-graph',

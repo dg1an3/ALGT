@@ -13,7 +13,7 @@ import subprocess
 import sys
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
-SENSOR_DIR = os.path.join(SCRIPT_DIR, "..", "..", "clarion_projects", "sensor-data")
+SENSOR_DIR = os.path.join(SCRIPT_DIR, "..", "..", "..", "samples", "clarion", "sensor-data")
 CDB = r"C:\Program Files (x86)\Windows Kits\10\Debuggers\x86\cdb.exe"
 PYTHON32 = os.path.expanduser(r"~\.pyenv\pyenv-win\versions\3.11.9-win32\python.exe")
 ORIGINAL_DIR = os.path.join(SCRIPT_DIR, "..", "prolog-interp")

@@ -9,8 +9,8 @@
 :- use_module(clarion).
 
 main :-
-    read_file_to_string('../../../clarion_projects/radar-term/RadarLib.clw', Src, []),
-    init_session(Src, S0, [include_dirs(['../../../clarion_projects/radar-term'])]),
+    read_file_to_string('../../../samples/clarion/radar-term/RadarLib.clw', Src, []),
+    init_session(Src, S0, [include_dirs(['../../../samples/clarion/radar-term'])]),
 
     % Open files
     call_procedure(S0, 'RLOpen', [], R0, S1),

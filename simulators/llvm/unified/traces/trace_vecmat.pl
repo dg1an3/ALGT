@@ -26,7 +26,7 @@ format_args([X|Rest], S) :-
     format(atom(S), "~w, ~w", [X, RestStr]).
 
 main :-
-    init_session_from_file('samples/mathutil.ll', S),
+    init_session_from_file('../../../samples/llvm/mathutil.ll', S),
 
     % IsApproxEqual
     trace_call(S, 'IsApproxEqual_double', [1.0, 1.000001, 1e-5], _),

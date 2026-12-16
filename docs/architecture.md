@@ -53,8 +53,8 @@ Both sides emit `CALL ProcName(args) -> result` lines and are compared with
 `clarion.pl` module; the Python side wraps each `ctypes` DLL call.
 
 ```bash
-diff <(cd clarion_projects/sensor-data && python trace_sensorlib.py | grep "^CALL") \
-     <(cd simulators/clarion/unified && swipl -g "main,halt" trace_sensorlib.pl | grep "^CALL.*->")
+diff <(cd samples/clarion/sensor-data && python trace_sensorlib.py | grep "^CALL") \
+     <(cd simulators/clarion/unified && swipl -g "main,halt" traces/trace_sensorlib.pl | grep "^CALL.*->")
 ```
 
 ### Level 1b — CDB debugger traces
@@ -65,7 +65,7 @@ and reads the return value from `eax`. This is ground truth taken **directly
 from the compiled binary** — no Python wrapper instrumentation.
 
 ```bash
-cd clarion_projects/sensor-data
+cd samples/clarion/sensor-data
 python compare_cdb_prolog.py
 ```
 
@@ -144,6 +144,6 @@ explores.
 - Bisimilarity between the Lazarus original, the Prolog LTS, and the Elixir system is checked by replaying recorded traces through all three and diffing observable label sequences — the same technique proven against compiled Clarion DLLs.
 
 The Elixir host exists in skeleton form under
-[mcp_servers/elixir]({{ site.baseurl }}/components/mcp-servers.html); the
+[experimental/mcp_servers/elixir]({{ site.baseurl }}/components/mcp-servers.html); the
 FreePascal/Lazarus MUZAQ source and the LTS extractor are the next pieces to
 land.

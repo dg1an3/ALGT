@@ -2,7 +2,7 @@
 title: F# projects
 layout: default
 parent: Components
-nav_order: 7
+nav_order: 6
 ---
 
 # F# projects
@@ -11,7 +11,7 @@ F# verification and domain demonstrations — a second implementation language f
 parts of the platform, useful for cross-checking the Prolog/Logtalk results and
 exploring statically typed realizations of the domain models.
 
-**Location:** [`fsharp_projects/`](https://github.com/dg1an3/ALGT/tree/main/fsharp_projects)
+**Location:** [`samples/fsharp/`](https://github.com/dg1an3/ALGT/tree/main/samples/fsharp)
 · **Tooling:** .NET SDK 8+
 
 | Project | Purpose |

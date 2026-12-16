@@ -2,7 +2,7 @@
 title: Model checker
 layout: default
 parent: Components
-nav_order: 5
+nav_order: 2
 ---
 
 # Model checker

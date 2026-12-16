@@ -1,6 +1,6 @@
 # ThirdPartyOffset form
 
-- **Source:** [`ThirdPartyOffset.clw`](../../../clarion_projects/treatment-offset/ThirdPartyOffset.clw)
+- **Source:** [`ThirdPartyOffset.clw`](../../../samples/clarion/treatment-offset/ThirdPartyOffset.clw)
 - **Model:** [`third_party_offset.pl`](third_party_offset.pl)
 - **Kind:** GUI. A label is something the user does to the window.
 

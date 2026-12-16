@@ -7,7 +7,7 @@
 %      delta (delegated to state_graph_lemmas:check_all_lemmas/0).
 %
 %   2. For the OffsetLib event trace (the same one in
-%      clarion_projects/treatment-offset/trace_offsetlib.pl), the
+%      samples/clarion/treatment-offset/trace_offsetlib.pl), the
 %      abstract run of delta matches a hand-rolled simulation of
 %      the compiled DLL -- demonstrating that
 %      pi . exec_C = delta . pi on the trace. This is the pi-half

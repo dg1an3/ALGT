@@ -46,7 +46,7 @@
 :- use_module(clarion).
 
 main :-
-    read_file_to_string('../../../clarion_projects/ssm-fuel/FuelLib.clw', Src, []),
+    read_file_to_string('../../../samples/clarion/ssm-fuel/FuelLib.clw', Src, []),
     init_session(Src, S0),
 
     % Open files

@@ -11,9 +11,9 @@ A Python-based [Model Context Protocol](https://modelcontextprotocol.io/) server
 ## Prerequisites
 
 - **32-bit Python 3.11+** — Clarion 11 produces 32-bit DLLs, so a 32-bit Python interpreter is required. The default path is `~/.pyenv/pyenv-win/versions/3.11.9-win32/python.exe`.
-- **Built Clarion DLL** — By default uses `MathLib.dll` from `clarion_projects/python-dll/bin/`. Build it with:
+- **Built Clarion DLL** — By default uses `MathLib.dll` from `samples/clarion/python-dll/bin/`. Build it with:
   ```bash
-  cd clarion_projects/python-dll
+  cd samples/clarion/python-dll
   "C:/Windows/Microsoft.NET/Framework/v4.0.30319/MSBuild.exe" MathLib.cwproj //p:Configuration=Release
   ```
 - **ClaRUN.dll** — Must be alongside the target DLL (copy from `C:\Clarion11.1\bin\ClaRUN.dll`).
@@ -48,7 +48,7 @@ The `.mcp.json` in the repository root configures this server automatically:
     "clarion-dll": {
       "type": "stdio",
       "command": "C:\\Users\\Derek\\.pyenv\\pyenv-win\\versions\\3.11.9-win32\\python.exe",
-      "args": ["D:\\MUSIQ\\ALGT\\mcp_servers\\python_dll\\server.py"]
+      "args": ["D:\\MUSIQ\\ALGT\\experimental\\mcp_servers\\python_dll\\server.py"]
     }
   }
 }
@@ -69,13 +69,13 @@ The `.mcp.json` in the repository root configures this server automatically:
 Pass the DLL path as the first argument. The server will auto-discover all exports:
 
 ```bash
-~/.pyenv/pyenv-win/versions/3.11.9-win32/python.exe server.py ../../clarion_projects/sensor-data/bin/SensorLib.dll
+~/.pyenv/pyenv-win/versions/3.11.9-win32/python.exe server.py ../../../samples/clarion/sensor-data/bin/SensorLib.dll
 ```
 
 ## Testing
 
 ```bash
-cd mcp_servers/python_dll
+cd experimental/mcp_servers/python_dll
 ~/.pyenv/pyenv-win/versions/3.11.9-win32/python.exe test_client.py
 ```
 

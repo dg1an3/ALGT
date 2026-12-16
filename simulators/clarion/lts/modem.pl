@@ -1,7 +1,7 @@
 %============================================================
 % modem.pl - ModemLib's line control as an LTS
 %
-% Source: clarion_projects/radar-modem/ModemLib.clw
+% Source: samples/clarion/radar-modem/ModemLib.clw
 %
 % A business-logic example: there is no window, so a label is an exported
 % procedure call with its result, Action/Result. The state is the module's

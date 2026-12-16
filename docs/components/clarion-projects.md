@@ -2,7 +2,7 @@
 title: Clarion projects
 layout: default
 parent: Components
-nav_order: 3
+nav_order: 4
 ---
 
 # Clarion projects
@@ -11,7 +11,7 @@ Real Clarion 11.1 DLLs and EXEs that serve as the **ground-truth binaries** for
 execution-trace comparison. Clarion 11 produces 32-bit Windows binaries, so a
 32-bit Python (`3.11.9-win32`) hosts them via `ctypes`.
 
-**Location:** [`clarion_projects/`](https://github.com/dg1an3/ALGT/tree/main/clarion_projects)
+**Location:** [`samples/clarion/`](https://github.com/dg1an3/ALGT/tree/main/samples/clarion)
 · **Build:** MSBuild against `.cwproj` · **Host:** 32-bit Python + CDB (x86)
 
 ## Projects
@@ -45,7 +45,7 @@ return values straight from the binary, and diffs them against the Prolog
 interpreter:
 
 ```bash
-cd clarion_projects/sensor-data
+cd samples/clarion/sensor-data
 python compare_cdb_prolog.py
 ```
 
@@ -66,7 +66,7 @@ A few hard-won rules for building DLLs that Python `ctypes` can call:
 **Build example**
 
 ```bash
-cd clarion_projects/python-dll
+cd samples/clarion/python-dll
 /c/Windows/Microsoft.NET/Framework/v4.0.30319/MSBuild.exe MathLib.cwproj
 cp ../hello-world/bin/ClaRUN.dll bin/
 ~/.pyenv/pyenv-win/versions/3.11.9-win32/python.exe test_mathlib.py

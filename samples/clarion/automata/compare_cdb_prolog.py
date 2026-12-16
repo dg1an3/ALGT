@@ -1,9 +1,9 @@
 """compare_cdb_prolog.py — Compare CDB debugger trace with Prolog interpreter trace
-for FuelLib (fuel inventory management).
+for AutomataLib (1D cellular automaton).
 
 Runs both:
-1. CDB attached to Python loading FuelLib.dll (compiled Clarion)
-2. SWI-Prolog interpreter executing FuelLib.clw source
+1. CDB attached to Python loading AutomataLib.dll (compiled Clarion)
+2. SWI-Prolog interpreter executing AutomataLib.clw source
 
 Usage: python compare_cdb_prolog.py
 """
@@ -15,17 +15,11 @@ import sys
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 CDB = r"C:\Program Files (x86)\Windows Kits\10\Debuggers\x86\cdb.exe"
 PYTHON32 = os.path.expanduser(r"~\.pyenv\pyenv-win\versions\3.11.9-win32\python.exe")
-PROLOG_DIR = os.path.join(SCRIPT_DIR, "..", "..", "simulators", "clarion", "unified")
+PROLOG_DIR = os.path.join(SCRIPT_DIR, "..", "..", "..", "simulators", "clarion", "unified")
 
 
 def run_cdb_trace():
     """Run CDB and extract procedure-level trace."""
-    # Clean up previous data
-    for f in ["FuelPrice.dat", "FuelTrans.dat"]:
-        p = os.path.join(SCRIPT_DIR, f)
-        if os.path.exists(p):
-            os.remove(p)
-
     target = os.path.join(SCRIPT_DIR, "cdb_trace_target.py")
     bp_script = os.path.join(SCRIPT_DIR, "cdb_breakpoints.txt")
 
@@ -74,14 +68,8 @@ def run_cdb_trace():
 
 def run_prolog_trace():
     """Run Prolog interpreter and extract procedure-level trace."""
-    # Clean up previous data
-    for f in ["FuelPrice.dat", "FuelTrans.dat"]:
-        p = os.path.join(SCRIPT_DIR, f)
-        if os.path.exists(p):
-            os.remove(p)
-
     result = subprocess.run(
-        ["swipl", "-g", "main,halt", "-t", "halt(1)", "traces/trace_fuel.pl"],
+        ["swipl", "-g", "main,halt", "-t", "halt(1)", "traces/trace_automata.pl"],
         capture_output=True, text=True, timeout=30,
         cwd=PROLOG_DIR
     )
@@ -97,7 +85,7 @@ def run_prolog_trace():
 
 def main():
     print("=" * 60)
-    print("FuelLib: CDB vs Prolog Trace Comparison")
+    print("AutomataLib: CDB vs Prolog Trace Comparison")
     print("=" * 60)
 
     print("\n--- Running CDB trace (compiled DLL) ---")

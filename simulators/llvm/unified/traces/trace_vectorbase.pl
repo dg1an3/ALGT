@@ -24,7 +24,7 @@ init_vec3(S0, Addr, X, Y, Z, S1) :-
     call_function(S0, 'Vec3_init', [Addr, X, Y, Z], _, S1).
 
 main :-
-    init_session_from_file('samples/vectorbase.ll', S),
+    init_session_from_file('../../../samples/llvm/vectorbase.ll', S),
 
     % GetLength({3,4,0}) = 5
     alloc_vec3(S, V1, S1),
