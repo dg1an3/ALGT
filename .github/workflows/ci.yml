@@ -29,7 +29,7 @@ jobs:
       - name: Install Logtalk (SWI-Prolog pack)
         # storage_backend.pl / ui_backend.pl load library(logtalk), which is
         # provided by the SWI-Prolog "logtalk" pack (same as local dev setup).
-        run: swipl -g "pack_install(logtalk,[interactive(false)]),halt" -t "halt(1)"
+        uses: ./.github/actions/install-logtalk
 
       - name: Verify SWI-Prolog + Logtalk + ODBC
         run: |
