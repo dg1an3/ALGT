@@ -2,7 +2,7 @@
 ! literals_and_builtins.clw - Literals, EQUATE labels and Built-ins
 ! Demonstrates: <n> and {n} in string literals, binary and octal
 !   numbers, EQUATE labels ending in $ or colons, STRPOS, INRANGE,
-!   CHARLEN, BSTRING, INSTRING step and start, XOR, SETCURSOR,
+!   BSTRING, INSTRING step and start, XOR, SETCURSOR,
 !   SETTODAY and SETCLOCK
 ! Demo() returns its results joined with '|'.
 !============================================================
@@ -35,9 +35,9 @@ Out         STRING(200)
   ! Numbers in binary and octal
   Out = CLIP(Out) & '|' & BOR(FLAG:READ, FLAG:WRITE) & ',' & MODE:ALL & ',' & RPT:TOTAL$ & ',' & SPARE_BIT:::
 
-  ! STRPOS matches a regular expression; INRANGE; CHARLEN; BSTRING grows as needed
+  ! STRPOS matches a regular expression; INRANGE; BSTRING grows as needed
   Wide = 'a longer text than any declared size'
-  Out = CLIP(Out) & '|' & STRPOS('abc123', '[0-9]+') & ',' & INRANGE(5, 1, 10) & ',' & CHARLEN('abc') & ',' & LEN(Wide)
+  Out = CLIP(Out) & '|' & STRPOS('abc123', '[0-9]+') & ',' & INRANGE(5, 1, 10) & ',' & LEN(Wide)
 
   ! INSTRING(sub, s, step, start): the step defaults to LEN(sub), so only
   ! positions 1, 3, 5... are tried here; a step of 1 tries every position

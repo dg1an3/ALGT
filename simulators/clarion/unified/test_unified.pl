@@ -113,7 +113,7 @@ test_parse_controlflow :-
 test_example_demos :-
     forall(member(File-Expected,
                   [ 'structures.clw'-"1,A1,3|10,2009,5,9|7,4,48|3.33|180.5,2,6|7,4",
-                    'literals_and_builtins.clw'-"2,9,255,xxx,<tag>|3,511,30,8|4,1,3,36|0,2,4|xor|2009,1,20,9",
+                    'literals_and_builtins.clw'-"2,9,255,xxx,<tag>|3,511,30,8|4,1,36|0,2,4|xor|2009,1,20,9",
                     'procedure_features.clw'-"2|2,-1|10|main" ]),
            ( atom_concat('../../../clarion_projects/clarion_examples/', File, Path),
              read_file_to_string(Path, Src, []),
@@ -2515,6 +2515,7 @@ main :-
     % Language semantics
     run_test(test_fidelity),
     run_test(test_form_gaps),
+    run_test(test_strpos),
     run_test(test_fidelity_calls),
     run_test(test_parse_coverage),
     run_test(test_fidelity_stubs),

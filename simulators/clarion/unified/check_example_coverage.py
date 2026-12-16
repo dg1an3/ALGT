@@ -139,7 +139,6 @@ FEATURES = [
 
 # Builtins the simulator defines that need no example use. Each says why.
 NOT_FOR_EXAMPLES = {
-    'CHARLEN': 'not confirmed in the Clarion 11.1 language reference; an example using it might not compile',
     'POWER': 'not a Clarion builtin (Clarion writes a ^ b); an example using it would not compile',
 }
 

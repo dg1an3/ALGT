@@ -76,10 +76,6 @@ builtin_call('INRANGE', [VE, LE, HE], StateIn, StateIn, Result) :-
     maplist(to_number, [V0, L0, H0], [V, L, H]),
     ( V >= L, V =< H -> Result = 1 ; Result = 0 ).
 
-% CHARLEN(string) - length in characters (one byte is one character here)
-builtin_call('CHARLEN', [Expr], StateIn, StateOut, Len) :-
-    builtin_call('LEN', [Expr], StateIn, StateOut, Len).
-
 % CHR(code) - character from code
 builtin_call('CHR', [Expr], StateIn, StateIn, Char) :-
     eval_expr(Expr, StateIn, Code),
@@ -205,35 +201,75 @@ instring_from(P, Step, Last, NS, NL, HS, Found) :-
     ;   P1 is P + Step, instring_from(P1, Step, Last, NS, NL, HS, Found)
     ).
 
-% STRPOS(string, pattern [, mode]) - position of the first match, or 0. Mode is
-% MATCH:Simple (0), MATCH:Wild (1: * and ?), MATCH:Regular (2, the default) or
-% MATCH:Soundex (3, not supported), plus MATCH:NoCase (10h). In a regular
-% expression Clarion groups with { }; they are read as ( ).
-builtin_call('STRPOS', [SE, PE|ModeE], StateIn, StateIn, Result) :-
+% STRPOS(string, pattern [, nocase]) - position of the first match of a regular
+% expression, or 0. A third argument other than 0 ignores case; it is not a MATCH:
+% mode, so MATCH:Simple (0) respects case and every other MATCH: value ignores it.
+% Trailing blanks of both strings are ignored, an empty pattern matches at 1 and a
+% malformed one gives 0. Measured with the Clarion 11.1 compiler.
+builtin_call('STRPOS', [SE, PE|NoCaseE], StateIn, StateIn, Result) :-
     eval_expr(SE, StateIn, S0), eval_expr(PE, StateIn, P0),
-    ( ModeE = [ME] -> eval_expr(ME, StateIn, M0), Mode is truncate(M0) ; Mode = 2 ),
-    to_string(S0, S), to_string(P0, P),
-    Base is Mode /\ 0xF,
-    ( Mode /\ 0x10 =\= 0 -> Opts = [caseless(true)] ; Opts = [] ),
-    strpos_regex(Base, P, Re),
-    (   P == "" -> Result = 0
-    ;   re_matchsub(Re, S, Sub, [capture_type(range)|Opts])
+    ( NoCaseE = [NE] -> eval_expr(NE, StateIn, N0), to_number(N0, N) ; N = 0 ),
+    ( N =:= 0 -> Opts = [] ; Opts = [caseless(true)] ),
+    to_string(S0, S1), to_string(P0, P1),
+    strip_trailing_blanks(S1, S), strip_trailing_blanks(P1, P),
+    (   string_codes(P, Cs), once(phrase(clarion_regex(_, Re), Cs)), string_codes(ReS, Re),
+        re_matchsub(ReS, S, Sub, [capture_type(range), dotall(true)|Opts])
     ->  get_dict(0, Sub, Start-_), Result is Start + 1
     ;   Result = 0
     ).
 
-strpos_regex(0, P, Re) :- !, string_codes(P, Cs), foldl(re_literal, Cs, [], RCs), reverse(RCs, Out), string_codes(Re, Out).
-strpos_regex(1, P, Re) :- !, string_codes(P, Cs), foldl(re_wild, Cs, [], RCs), reverse(RCs, Out), string_codes(Re, Out).
-strpos_regex(2, P, Re) :- !, string_codes(P, Cs), maplist(re_brace, Cs, Out), string_codes(Re, Out).
-strpos_regex(B, _, _) :- throw(error(unsupported_match_mode(B), context('STRPOS', 'MATCH:Soundex is not supported'))).
+strip_trailing_blanks(S, T) :-
+    string_codes(S, Cs), reverse(Cs, Rs), skip_blanks(Rs, Rs1), reverse(Rs1, Ts), string_codes(T, Ts).
+skip_blanks([0'\s|Cs], Rs) :- !, skip_blanks(Cs, Rs).
+skip_blanks(Cs, Cs).
 
-re_literal(C, Acc, Out) :- ( memberchk(C, `\\^$.|?*+()[]{}`) -> Out = [C, 0'\\|Acc] ; Out = [C|Acc] ).
-re_wild(0'*, Acc, [0'*, 0'.|Acc]) :- !.
-re_wild(0'?, Acc, [0'.|Acc]) :- !.
-re_wild(C, Acc, Out) :- re_literal(C, Acc, Out).
-re_brace(0'{, 0'() :- !.
-re_brace(0'}, 0')) :- !.
-re_brace(C, C).
+% clarion_regex(-Width, -Codes)//: a Clarion regular expression as a PCRE one. { }
+% group, ( ) are ordinary characters, \c is the character c for any c, and a class
+% holds its characters as written (a backslash too). Width is wide when every match
+% takes at least one character, else narrow: * and + after something narrow are an
+% error, and so is a second repeat. Fails for a malformed expression.
+clarion_regex(W, Re) -->
+    regex_branch(narrow, W1, B),
+    (   "|"
+    ->  clarion_regex(W2, Re2), { append(B, [0'||Re2], Re), ( W1-W2 == wide-wide -> W = wide ; W = narrow ) }
+    ;   { W = W1, Re = B }
+    ).
+
+regex_branch(W0, W, Re) -->
+    regex_atom(AW, A), !,
+    regex_repeat(AW, PW, Op),
+    { ( PW == wide -> W1 = wide ; W1 = W0 ), append(Op, T, OpT), append(A, OpT, Re) },
+    regex_branch(W1, W, T).
+regex_branch(W, W, []) --> [].
+
+regex_repeat(W0, W, [C]) -->
+    [C], { memberchk(C, `*+?`) }, !,
+    { ( C == 0'? -> true ; W0 == wide ), ( C == 0'+ -> W = wide ; W = narrow ) },
+    \+ ( [C2], { memberchk(C2, `*+?`) } ).
+regex_repeat(W, W, []) --> [].
+
+% ^ and $ are grouped so that PCRE accepts ^? too
+regex_atom(W, Re) --> "{", !, clarion_regex(W, G), "}", { append(`(?:`, G, G1), append(G1, `)`, Re) }.
+regex_atom(narrow, `(?:^)`) --> "^", !.
+regex_atom(narrow, `(?:\\z)`) --> "$", !.
+regex_atom(wide, `.`) --> ".", !.
+regex_atom(wide, Re) --> "[", !, regex_class(Re).
+regex_atom(wide, Re) --> "\\", !, [C], { regex_literal(C, Re) }.
+regex_atom(wide, Re) --> [C], { \+ memberchk(C, `|}*+?`), regex_literal(C, Re) }.
+
+regex_literal(C, [C]) :- ( code_type(C, alnum) ; C > 127 ), !.
+regex_literal(C, Re) :- format(codes(Re), "\\x{~16r}", [C]).
+
+% The first character of a class may be ], and - makes a range between two others
+regex_class([0'[|Re]) -->
+    ( "^" -> { Re = [0'^|Re1] } ; { Re = Re1 } ),
+    [C], regex_members(C, Re1).
+regex_members(From, Re) --> "-", [To], { To =\= 0'] }, !,
+    { From =< To, regex_literal(From, F), regex_literal(To, L), append(F, [0'-|LT], Re), append(L, T, LT) },
+    regex_members_end(T).
+regex_members(C, Re) --> { regex_literal(C, L), append(L, T, Re) }, regex_members_end(T).
+regex_members_end([0']]) --> "]", !.
+regex_members_end(Re) --> [C], regex_members(C, Re).
 
 % SUB(string, position, length) - extract substring (1-based position)
 builtin_call('SUB', [StrExpr, PosExpr, LenExpr], StateIn, StateIn, Result) :-

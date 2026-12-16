@@ -393,7 +393,7 @@ MLResponseBaud    PROCEDURE(*CSTRING response)
 First   LONG
 Stop    LONG
   CODE
-  IF STRPOS(response, 'connect', Match:Simple + Match:NoCase) = 0 THEN RETURN 0.
+  IF STRPOS(response, 'connect', TRUE) = 0 THEN RETURN 0.
   First = STRPOS(response, '[0-9]+')
   IF First = 0 THEN RETURN 300.
   Stop = INSTRING(CRLF, response, 1, First)

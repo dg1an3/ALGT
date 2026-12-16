@@ -266,7 +266,7 @@ I       LONG
 ! stage has none ('TX', 'Tis') or is not a stage.
 DSStageDigit PROCEDURE(*CSTRING stage)
   CODE
-  IF STRPOS(stage, '^[cpyr]*[TNM][0-4]', Match:Regular + Match:NoCase) = 0 THEN RETURN -1.
+  IF STRPOS(stage, '^[cpyr]*[TNM][0-4]', TRUE) = 0 THEN RETURN -1.
   RETURN VAL(SUB(stage, STRPOS(stage, '[0-4]'), 1)) - VAL('0')
 
 ! Lines in a description, which may hold line breaks; 0 when it is empty
