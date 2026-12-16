@@ -26,13 +26,14 @@
     exec_program/3,            % exec_program(+Source, +Events, -Result)
     exec_program_state/3,      % exec_program_state(+Source, +Events, -FinalState)
     init_session/2,            % init_session(+Source, -Session)
+    init_session/3,            % init_session(+Source, -Session, +ParseOptions)
     call_procedure/5,          % call_procedure(+Session, +ProcName, +Args, -Result, -Session2)
     with_external_stubs/2,     % with_external_stubs(+Stubs, :Goal)
     ast_to_mermaid/2,          % ast_to_mermaid(+SimpleAST, -MermaidString)
     ast_to_mermaid_file/2      % ast_to_mermaid_file(+SimpleAST, +FileName)
 ]).
 
-:- use_module(clarion_parser, [parse_clarion/2]).
+:- use_module(clarion_parser, [parse_clarion/2, parse_clarion/3]).
 :- use_module(ast_bridge, [bridge_ast/2]).
 :- use_module(simulator, [run_ast/1, run_ast/2, exec_statements/4, exec_call/5, with_external_stubs/2]).
 :- use_module(simulator_state).
@@ -79,7 +80,13 @@ exec_procedure(Source, ProcName, Args, Result) :-
 %------------------------------------------------------------
 
 init_session(Source, Session) :-
-    parse_clarion(Source, SimpleAST), !,
+    init_session(Source, Session, []).
+
+% init_session(+Source, -Session, +ParseOptions): ParseOptions go to
+% parse_clarion/3, e.g. [include_dirs(['../radar-term'])] so a module's
+% INCLUDE('file') lines are read from its own directory.
+init_session(Source, Session, ParseOptions) :-
+    parse_clarion(Source, SimpleAST, ParseOptions), !,
     bridge_ast(SimpleAST, ModAST), !,
     ModAST = program(map(MapDecls), GlobalDecls, _, Procedures),
     empty_state(InitState),

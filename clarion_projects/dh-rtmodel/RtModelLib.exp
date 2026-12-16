@@ -27,5 +27,13 @@
       HistGetBinCount(),LONG,C,NAME('HistGetBinCount')
       HistGetBinValue(LONG),REAL,C,NAME('HistGetBinValue')
       HistGetCumBinValue(LONG),REAL,C,NAME('HistGetCumBinValue')
+      PlanAddArc(LONG, LONG, LONG, REAL),LONG,C,NAME('PlanAddArc')
+      PlanSortBeams(),LONG,C,NAME('PlanSortBeams')
+      PlanGetSortedBeam(LONG),LONG,C,NAME('PlanGetSortedBeam')
+      PlanBeamDirection(LONG, LONG),REAL,C,NAME('PlanBeamDirection')
+      PlanEffectiveMu(REAL, REAL, REAL, REAL),REAL,C,NAME('PlanEffectiveMu')
+      PlanGetMeanDose(),REAL,C,NAME('PlanGetMeanDose')
+      PlanGetStructDoseStat(LONG, LONG),REAL,C,NAME('PlanGetStructDoseStat')
+      PlanCheckStructure(LONG, REAL),LONG,C,NAME('PlanCheckStructure')
     END
   END

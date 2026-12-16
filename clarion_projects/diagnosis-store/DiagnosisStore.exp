@@ -7,3 +7,5 @@ EXPORTS
   DSApproveDiagnosis
   DSDeleteDiagnosis
   DSListByPatient
+  DSCountDiagnoses
+  DSIcdCategory

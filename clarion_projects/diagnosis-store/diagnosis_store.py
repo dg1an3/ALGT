@@ -195,6 +195,13 @@ class DiagnosisStore:
         ]
         lib.DSListByPatient.restype = ctypes.c_long
 
+        lib.DSCountDiagnoses.argtypes = []
+        lib.DSCountDiagnoses.restype = ctypes.c_long
+
+        # *CSTRING icdCode becomes (c_long length, c_char_p pointer)
+        lib.DSIcdCategory.argtypes = [ctypes.c_long, ctypes.c_char_p]
+        lib.DSIcdCategory.restype = ctypes.c_long
+
     def __enter__(self) -> 'DiagnosisStore':
         rc = self._lib.DSOpenStore()
         if rc != 0:
@@ -279,3 +286,11 @@ class DiagnosisStore:
         )
         self._check(rc)
         return [Diagnosis._from_record(buf[i]) for i in range(out_count.value)]
+
+    def count(self) -> int:
+        """Number of records in the store, soft-deleted ones included."""
+        return self._lib.DSCountDiagnoses()
+
+    def icd_category(self, icd_code: str) -> int:
+        """ICD-10 category as letter-place * 100 + two digits ('C50.9' -> 350); -1 if malformed."""
+        return self._lib.DSIcdCategory(*_cstr_args(icd_code, 12))

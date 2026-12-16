@@ -17,12 +17,16 @@ def main():
                'PlanSetDensity', 'PlanAddBeam', 'PlanGetBeamCount', 'PlanSetBeamWeight',
                'PlanSetBeamDose', 'PlanAccumulateDose', 'PlanNormalizeDose',
                'PlanAddStructure', 'PlanGetStructureCount', 'PlanSetRegionVoxel',
-               'HistCompute', 'HistGetBinCount']:
+               'HistCompute', 'HistGetBinCount',
+               'PlanAddArc', 'PlanSortBeams', 'PlanGetSortedBeam',
+               'PlanCheckStructure']:
         getattr(lib, fn).restype = ctypes.c_long
 
     for fn in ['PlanGetDensity', 'PlanGetDose', 'PlanGetMaxDose', 'PlanGetBeamDose',
                'PlanGetBeamWeight', 'PlanGetRegionVoxel',
-               'HistGetBinValue', 'HistGetCumBinValue']:
+               'HistGetBinValue', 'HistGetCumBinValue',
+               'PlanBeamDirection', 'PlanEffectiveMu', 'PlanGetMeanDose',
+               'PlanGetStructDoseStat']:
         getattr(lib, fn).restype = ctypes.c_double
 
     passed = 0
@@ -106,6 +110,45 @@ def main():
     # Cumulative bin 1 should be 1.0 (100% volume receives >= minimum dose)
     cum1 = lib.HistGetCumBinValue(ctypes.c_long(1))
     check("CumBin[1] (all volume)", cum1, 1.0)
+
+    lib.PlanClose()
+
+    # --- Plan review: arcs, delivery order, direction, dose stats, checks ---
+    # Same scenario as test_example_rtmodel in simulators/clarion/unified/test_examples.pl
+    print("\n=== Plan Review ===")
+    L, D = ctypes.c_long, ctypes.c_double
+    check("Review PlanInit", lib.PlanInit(L(4), L(4), L(1)), 0)
+    check("PlanAddArc", lib.PlanAddArc(L(3), L(350), L(20), D(0.5)), 1)
+    check("PlanAddBeam after arc", lib.PlanAddBeam(D(0.8), D(10), D(0), D(0)), 4)
+    check("PlanAddArc bad args", lib.PlanAddArc(L(0), L(0), L(10), D(1.0)), -3)
+    check("PlanSortBeams", lib.PlanSortBeams(), 4)
+    order = [lib.PlanGetSortedBeam(L(p)) for p in range(1, 6)]
+    check("Delivery order", order, [4, 2, 3, 1, 0])
+    check("BeamDirection x", lib.PlanBeamDirection(L(3), L(1)), 0.5, 1e-6)
+    check("BeamDirection y", lib.PlanBeamDirection(L(3), L(2)), math.sqrt(3) / 2, 1e-6)
+    check("EffectiveMu", lib.PlanEffectiveMu(D(1), D(100), D(11), D(50)), math.log(2) / 10)
+    for x, v in enumerate([200.0, 190.0, 180.0, 100.0]):
+        lib.PlanSetBeamDose(L(1), L(x), L(0), L(0), D(v))
+    lib.PlanAccumulateDose()
+    check("MeanDose", lib.PlanGetMeanDose(), 335.0 / 16)
+    # Structure types 1 Target, 2 OAR, 3 Avoid, 4 External
+    for st in [1, 2, 3, 4, 2]:
+        lib.PlanAddStructure(L(st), L(255), L(0), L(0))
+    for s, x in [(1, 0), (1, 1), (1, 2), (2, 3), (3, 0), (4, 0)]:
+        lib.PlanSetRegionVoxel(L(s), L(x), L(0), L(0), D(1.0))
+    check("Target mean", lib.PlanGetStructDoseStat(L(1), L(1)), 95.0)
+    check("Target min", lib.PlanGetStructDoseStat(L(1), L(2)), 90.0)
+    check("Target max", lib.PlanGetStructDoseStat(L(1), L(3)), 100.0)
+    check("Target voxels", lib.PlanGetStructDoseStat(L(1), L(4)), 3.0)
+    for name, s, rx, want in [("Target under-covered", 1, 100.0, 2),
+                              ("Target covered", 1, 94.0, 0),
+                              ("OAR within limit", 2, 60.0, 0),
+                              ("OAR over limit", 2, 40.0, 2),
+                              ("Avoid over limit", 3, 60.0, 2),
+                              ("External ignored", 4, 60.0, 0),
+                              ("Bad structure", 9, 60.0, -2),
+                              ("Empty structure", 5, 60.0, -4)]:
+        check(name, lib.PlanCheckStructure(L(s), D(rx)), want)
 
     lib.PlanClose()
 

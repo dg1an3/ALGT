@@ -194,6 +194,46 @@ def main():
     check("MLHangUp returns 0 even when idle", lib.MLHangUp(), 0)
     check("still idle", lib.MLGetState(), 0)
 
+    # --- Test 14: Parity, checksum and dial-command check ---
+    print("Test 14: Parity, checksum and dial-command check")
+    for ch, want in [(65, 65), (67, 195), (0xFF, 0xFF), (0, 0)]:
+        check(f"MLParity({ch})", lib.MLParity(ch), want)
+
+    def cstr(text, size=64):
+        # Clarion *CSTRING with C convention: hidden buffer length, then pointer
+        buf = ctypes.create_string_buffer(text.encode("ascii"), size)
+        return (ctypes.c_long(size), ctypes.cast(buf, ctypes.c_char_p))
+
+    for text, want in [("E250 PIC 0412", 17680), ("ABC", 451), ("A B", 192), ("", 0)]:
+        check(f"MLChecksum({text!r})", lib.MLChecksum(*cstr(text)), want)
+    check("ATDT5551234 is a dial command", lib.MLIsDialCommand(*cstr("  atdt5551234")), 1)
+    check("ATH is not a dial command", lib.MLIsDialCommand(*cstr("ATH")), 0)
+
+    # --- Test 15: Transfer time ---
+    print("Test 15: Transfer time")
+    lib.MLInit()
+    check("no rate when idle", lib.MLTransferMs(1000), -1)
+    lib.MLSetResponse(RC_CONNECT1200)
+    call_with_string(lib, lib.MLCall, "5551234")
+    check("1000 bytes at connected 1200 baud", lib.MLTransferMs(1000), 8333)
+    check("1000 bytes at 2400 baud", lib.MLTransferMsAt(1000, 2400), 4166)
+    check("bad baud", lib.MLTransferMsAt(1000, 0), -1)
+
+    # --- Test 16: Dial with retry ---
+    print("Test 16: Dial with retry")
+    lib.MLInit()
+    lib.MLSetResponse(RC_BUSY)
+    check("busy line gives up after 3", lib.MLDialWithRetry(3), -3)
+    check("attempt 3 was busy", lib.MLGetRedialResult(3), RC_BUSY)
+    check("attempt 4 not made", lib.MLGetRedialResult(4), 0)
+    lib.MLSetResponse(RC_CONNECT2400)
+    check("answers on first try", lib.MLDialWithRetry(5), 1)
+    check("connected after retry dial", lib.MLGetState(), 1)
+    lib.MLSetResponse(RC_NO_CARRIER)
+    check("limit capped at 9", lib.MLDialWithRetry(20), -9)
+    check("no tries", lib.MLDialWithRetry(0), 0)
+    check("bad attempt number", lib.MLGetRedialResult(10), -1)
+
     # --- Summary ---
     print(f"\n{'='*40}")
     print(f"Results: {passed} passed, {failed} failed")

@@ -240,7 +240,7 @@ Found by a parse-coverage survey:
 - **Limits:** arrays are lists, so large ones are slow (`DcInit` takes about 40 s; PenBeamIndens is not practical). `DIM` on a GROUP or RECORD field is parsed and dropped, except `GROUP,DIM(n),OVER(x)` (section 20).
 
 ### 18. Running the projects' DLL tests without the DLL (2026-11-25)
-- `python3 dll_standin/run_dll_test.py ../../../clarion_projects/dh-mtl/test_mtllib.py` runs a project's Python test with `ctypes` replaced, so `CDLL('X.dll')` runs `X.clw` in the simulator. Passing: OptimLib, MtlLib, RtModelLib, MathLib.
+- `python3 dll_standin/run_dll_test.py ../../../clarion_projects/dh-mtl/test_mtllib.py` runs a project's Python test with `ctypes` replaced, so `CDLL('X.dll')` runs `X.clw` in the simulator. Passing: OptimLib, MtlLib, RtModelLib, MathLib (CI runs these four).
 - Numbers only: buffers, pointers and structures raise `NotImplementedError`.
 - A call the simulator cannot run stops the test. `--keep-going` returns 0 instead and always exits 1, because a check can pass by accident on that 0.
 
@@ -292,6 +292,12 @@ Tests: `test_form_gaps.pl`; the examples `structures.clw`, `literals_and_builtin
 - **Names:** a GROUP without PRE whose label has a prefix part, such as the parameter `P:Ids`, is also reached as `Ids:Field`, as the compiler allows.
 - **Built-ins:** `YEAR`, `MONTH`, `DAY`. `SETTODAY(date)` / `SETCLOCK(time)` set what `TODAY()` / `CLOCK()` return (defaults 80000 and 0); a procedure's change stays after it returns (`'$system'(_)` variables are kept by `leave_frame`).
 
+### 22. Example projects follow the simulator (2026-12-11)
+- **`test_examples.pl`** (included by `test_unified.pl`) loads the dH, medical and RADAR example modules and runs the procedures that use simulator features, with the scenarios of the projects' own ctypes tests: RtModelLib plan review, DiagnosisStore counts and ICD categories, RadarLib echo levels, range rings and picture lookups, ModemLib parity, checksum, transfer time and redial. A module that does not load reports whether it failed to parse (and which procedure), to bridge, or to load; a call that fails is named.
+- **`check_example_coverage.py`** holds the feature catalogue and fails when a feature has no medical or RADAR use (unless waived with a reason) or a builtin in `simulator*.pl` is in no entry. CI runs it; `--markdown` prints the table for a PR.
+- **`init_session/3`** takes `parse_clarion/3` options, so `init_session(Src, S, [include_dirs([Dir])])` expands a module's INCLUDE files. `dll_standin/server.pl` passes the module's own directory.
+- **Known gaps found on the way:** `ROUND(x, order)` treats `order` as a count of decimals (Clarion's order is a power of ten, so `ROUND(x, 1)` is a whole number); `POWER` is not a Clarion builtin and `a ^ b` does not parse; COMPILE/OMIT conditions read only `defines(...)`, not EQUATE values (an EQUATE set to 1 still omits the block).
+
 ### 6. ADDRESS/MemCopy simulation
 - `ADDRESS(var)` returns a unique deterministic ID per variable name (the upper-cased name as a base-256 number; see section 13)
 - `MemCopy` (via `MODULE('kernel32')`) is the one external that needs no stub: a no-op in the simulator since Clarion code uses direct GROUP field assignments for the actual data movement; MemCopy only matters for passing structs to external callers via pointer
@@ -325,6 +331,7 @@ exec_procedure(Source, ProcName, Args, Result).
 ### Stateful session (DLL simulation)
 ```prolog
 init_session(Source, Session).
+init_session(Source, Session, [include_dirs(Dirs), defines(Pairs)]).
 call_procedure(Session, ProcName, Args, Result, Session2).
 ```
 
@@ -348,6 +355,7 @@ exec_program(Source, Events, Result).
 - **Clarion dates** (12): Day-number and time conversion, endpoints, a full 400-year cycle round-trips
 - **ODBC dates, SQLite** (29): Database date/time/datetime columns to `LONG`/`DATE`/`TIME`/`STRING` fields and back; inexact values refused with error 90; skipped as above
 - **StatsLib** (3): CASE with range matching (OF 0 TO 10), Classify function
+- **Example projects** (`test_examples.pl`): dH RtModelLib, DiagnosisStore, RadarLib and ModemLib procedures that use the catalogued features
 - **Qualified Names / Nested Groups** (5): Nested GROUP in FILE, nested GROUP in GROUP, QualNames.clw end-to-end (FILE+GROUP with sub-GROUPs and colon-chain prefixes)
 
 ## Running Tests
