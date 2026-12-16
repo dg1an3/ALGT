@@ -202,6 +202,16 @@ class DiagnosisStore:
         lib.DSIcdCategory.argtypes = [ctypes.c_long, ctypes.c_char_p]
         lib.DSIcdCategory.restype = ctypes.c_long
 
+        for fn in (lib.DSIcdCheckNumber, lib.DSStageDigit, lib.DSDescriptionLines):
+            fn.argtypes = [ctypes.c_long, ctypes.c_char_p]
+            fn.restype = ctypes.c_long
+
+        lib.DSAgeAt.argtypes = [ctypes.c_long, ctypes.c_long]
+        lib.DSAgeAt.restype = ctypes.c_long
+
+        lib.DSAmendDiagnosis.argtypes = [ctypes.c_long]
+        lib.DSAmendDiagnosis.restype = ctypes.c_long
+
     def __enter__(self) -> 'DiagnosisStore':
         rc = self._lib.DSOpenStore()
         if rc != 0:
@@ -294,3 +304,25 @@ class DiagnosisStore:
     def icd_category(self, icd_code: str) -> int:
         """ICD-10 category as letter-place * 100 + two digits ('C50.9' -> 350); -1 if malformed."""
         return self._lib.DSIcdCategory(*_cstr_args(icd_code, 12))
+
+    def icd_check_number(self, icd_code: str) -> int:
+        """Check number (0-96) that a mistyped or swapped character changes."""
+        return self._lib.DSIcdCheckNumber(*_cstr_args(icd_code, 12))
+
+    def stage_digit(self, stage: str) -> int:
+        """Number in a T, N or M stage ('pT2a' -> 2); -1 if it has none."""
+        return self._lib.DSStageDigit(*_cstr_args(stage, 8))
+
+    def description_lines(self, description: str) -> int:
+        """Lines in a description (CR LF separated); 0 if empty."""
+        return self._lib.DSDescriptionLines(*_cstr_args(description, 256))
+
+    def age_at(self, birth_date: date, on_date: date) -> int:
+        """Age in whole years on a date; -1 if born after it."""
+        return self._lib.DSAgeAt(_date_to_clarion(birth_date), _date_to_clarion(on_date))
+
+    def amend(self, record_id: int) -> int:
+        """Add a draft copy of an approved diagnosis. Returns its record ID."""
+        rc = self._lib.DSAmendDiagnosis(record_id)
+        self._check(rc)
+        return rc

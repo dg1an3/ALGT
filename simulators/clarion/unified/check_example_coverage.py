@@ -41,6 +41,10 @@ DOS_ONLY = ('the dH, medical and RADAR DLLs use the DOS driver, and their '
             'builds link no TopSpeed or SQL driver')
 
 
+SETS_PC_CLOCK = ('it sets the date or time of the PC itself, so the ctypes test would '
+                 'change the clock of the machine it runs on')
+
+
 def calls(*names):
     """Pattern for a call of any of the builtins."""
     return r'\b(' + '|'.join(names) + r')\s*\('
@@ -59,6 +63,10 @@ FEATURES = [
     ('LIKE', r'\bLIKE\s*\(', (), {}),
     ('STRING initial value', r"\bSTRING\s*\(\s*'", (), {}),
     ('QUEUE with SORT', r'\bQUEUE\b', ('SORT', 'FREE', 'RECORDS'), {}),
+    ('QUEUE,TYPE', r'\bQUEUE\s*,\s*TYPE\b', (), {}),
+    ('ADD(Queue, Key)', r'\bADD\s*\([^,)\n]+,', (), {}),
+    ('DIM(a, b) with MAXIMUM', r'\bDIM\s*\([^)\n]+,', ('MAXIMUM',), {}),
+    ('Array OVER a STRING', r'\bDIM\s*\([^\n]*\bOVER\s*\(', (), {}),
     ('FILE with KEY', r'\bKEY\s*\(', (),
      {'medical': DOS_ONLY, 'RADAR': DOS_ONLY}),
     ('CLASS', r'\bCLASS\b', (), {}),
@@ -78,10 +86,12 @@ FEATURES = [
     ('LOOP n TIMES', r'\bLOOP\b[^\n]*\bTIMES\b', (), {}),
     ('CYCLE', r'\bCYCLE\b', (), {}),
     ('*= and /=', r'[*/]=', (), {}),
+    ('Deep assignment :=:', r':=:', (), {}),
     ('String slice S[a : b]', r'\[[^\]\n]*:[^\]\n]*\]', (), {}),
     ('Modulo %', r'%', (), {}),
     ('Scientific literal', r'\b\d+\.?\d*[eE][-+]?\d+\b', (), {}),
     ('Hex literal', r'\b0[0-9A-Fa-f]+[hH]\b', (), {}),
+    ('Binary literal', r'\b[01]+[bB]\b', (), {}),
     ('NOT / ~', r'\bNOT\b|~', (), {}),
     ('Line continuation |', r'\|\s*$', (), {}),
     # --- Parameters ---
@@ -93,6 +103,7 @@ FEATURES = [
     ('BYTE / SHORT', r'\b(BYTE|SHORT)\b', (), {}),
     ('ULONG', r'\bULONG\b', (), {}),
     ('CSTRING', r'\bCSTRING\b', (), {}),
+    ('DECIMAL', r'\bP?DECIMAL\s*\(', (), {}),
     # --- Builtins ---
     ('CHOOSE', calls('CHOOSE'), ('CHOOSE',), {}),
     ('ASSERT', calls('ASSERT'), ('ASSERT',), {}),
@@ -108,6 +119,12 @@ FEATURES = [
     ('NUMERIC / DEFORMAT / FORMAT', calls('NUMERIC', 'DEFORMAT', 'FORMAT'),
      ('NUMERIC', 'DEFORMAT', 'FORMAT'), {}),
     ('DATE / TODAY / CLOCK', calls('DATE', 'TODAY', 'CLOCK'), ('DATE', 'TODAY', 'CLOCK'), {}),
+    ('YEAR / MONTH / DAY', calls('YEAR', 'MONTH', 'DAY'), ('YEAR', 'MONTH', 'DAY'), {}),
+    ('SETTODAY / SETCLOCK', calls('SETTODAY', 'SETCLOCK'), ('SETTODAY', 'SETCLOCK'),
+     {'medical': SETS_PC_CLOCK, 'RADAR': SETS_PC_CLOCK}),
+    ('INRANGE', calls('INRANGE'), ('INRANGE',), {}),
+    ('STRPOS', calls('STRPOS'), ('STRPOS',), {}),
+    ('SETCURSOR', calls('SETCURSOR'), ('SETCURSOR',), {}),
     ('String functions', calls('SUB', 'INSTRING', 'CHR', 'VAL', 'CLIP', 'UPPER', 'LOWER', 'LEN', 'TRIM'),
      ('SUB', 'INSTRING', 'CHR', 'VAL', 'CLIP', 'UPPER', 'LOWER', 'LEN', 'TRIM'), {}),
     ('ADDRESS / SIZE / CLEAR', calls('ADDRESS', 'SIZE', 'CLEAR'), ('ADDRESS', 'SIZE', 'CLEAR'), {}),
@@ -122,6 +139,7 @@ FEATURES = [
 
 # Builtins the simulator defines that need no example use. Each says why.
 NOT_FOR_EXAMPLES = {
+    'CHARLEN': 'not confirmed in the Clarion 11.1 language reference; an example using it might not compile',
     'POWER': 'not a Clarion builtin (Clarion writes a ^ b); an example using it would not compile',
 }
 

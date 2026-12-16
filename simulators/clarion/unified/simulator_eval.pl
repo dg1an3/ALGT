@@ -15,12 +15,53 @@
     text_slice/4,
     replace_slice/5,
     array_read/4,
-    is_clarion_constant/1
+    is_clarion_constant/1,
+    overlay_var/3,
+    overlay_get/5,
+    overlay_set/6,
+    overlay_reset/4
 ]).
 
 :- use_module(simulator_state).
 :- use_module(clarion_types).
 :- use_module(clarion_arrays).
+:- use_module(clarion_overlay).
+
+%% Overlays (clarion_overlay.pl): a variable whose value is overlay(Base, ...) keeps
+%% its elements in the bytes of the STRING Base.
+overlay_var(Name, State, Marker) :-
+    atom(Name), get_vars(State, Vars),
+    (   overlay_named(Name, Vars, M) -> true
+    ;   % Group.Field of a structure without PRE: its overlays are named Group:Field
+        sub_atom(Name, B, 1, A, '.'), \+ ( sub_atom(Name, B1, 1, _, '.'), B1 > B ), !,
+        sub_atom(Name, 0, B, _, G), sub_atom(Name, _, A, 0, F), atomic_list_concat([G, ':', F], QN),
+        overlay_named(QN, Vars, M)
+    ),
+    Marker = M.
+
+overlay_named(Name, Vars, M) :-
+    (   memberchk(var(Name, M), Vars) -> true
+    ;   upcase_atom(Name, U), member(var(N, M), Vars), atom(N), upcase_atom(N, U) -> true
+    ),
+    M = overlay(_, _, _, _, _).
+
+overlay_get(Marker, Index, Field, State, Value) :-
+    Marker = overlay(Base, _, _, _, _),
+    get_var(Base, State, Text),
+    overlay_read(Marker, Text, Index, Field, Value).
+
+overlay_set(Marker, Index, Field, Value, S0, S) :-
+    Marker = overlay(Base, _, _, _, _),
+    get_var(Base, S0, Text0),
+    overlay_write(Marker, Text0, Index, Field, Value, Text),
+    set_var(Base, Text, S0, S).
+
+% Index: an element, or all
+overlay_reset(Marker, Index, S0, S) :-
+    Marker = overlay(Base, _, _, _, _),
+    get_var(Base, S0, Text0),
+    overlay_clear(Marker, Text0, Index, Text),
+    set_var(Base, Text, S0, S).
 
 :- discontiguous eval_expr/3.
 
@@ -69,9 +110,12 @@ eval_expr(control_ref(Name), State, Value) :-
 % Array element access
 eval_expr(array_access(ArrayName, IndexExpr), State, Value) :-
     eval_expr(IndexExpr, State, Index),
-    get_var(ArrayName, State, ArrayVal),
+    ( get_var(ArrayName, State, ArrayVal) -> true
+    ; overlay_var(ArrayName, State, ArrayVal) ),       % Group.Field over Group:Field
     ( ArrayVal = array(_, _, _)
     -> array_read(ArrayName, ArrayVal, Index, Value)
+    ; ArrayVal = overlay(_, _, _, _, _)
+    -> overlay_get(ArrayVal, Index, none, State, Value)
     ; is_text(ArrayVal)                % S[i]: one character
     -> text_slice(ArrayVal, Index, Index, Value)
     ;  Value = 0
@@ -116,8 +160,10 @@ eval_binop('*', L, R, Result) :- to_number(L, LN), to_number(R, RN), Result is L
 eval_binop('/', L0, R0, Result) :-
     to_number(L0, L), to_number(R0, R),
     R =\= 0,
-    ( (integer(L), integer(R))
-    -> Result is L // R    % Clarion integer division for LONG operands
+    % Clarion divides in decimal: 1 / 3 is 0.333..., truncated only when stored in
+    % an integer type. An exact quotient of integers stays an integer.
+    ( integer(L), integer(R), L mod R =:= 0
+    -> Result is L // R
     ;  Result is L / R
     ).
 eval_binop('%', L0, R0, Result) :-
@@ -153,6 +199,10 @@ eval_binop('OR', L, R, Result) :-
     ( (is_truthy(L) ; is_truthy(R)) -> Result = 1 ; Result = 0 ).
 eval_binop(or, L, R, Result) :-
     ( (is_truthy(L) ; is_truthy(R)) -> Result = 1 ; Result = 0 ).
+% XOR: true when exactly one operand is true; same precedence as OR
+eval_binop(Op, L, R, Result) :- memberchk(Op, ['XOR', xor]), !,
+    ( is_truthy(L) -> TL = 1 ; TL = 0 ), ( is_truthy(R) -> TR = 1 ; TR = 0 ),
+    Result is TL xor TR.
 
 %% short_circuit(+Op, +LeftValue, -Result)
 % Clarion evaluates the right operand of AND/OR only if it can affect the

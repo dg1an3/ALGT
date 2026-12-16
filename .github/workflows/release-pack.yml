@@ -1,0 +1,74 @@
+name: Release clarion_sim pack
+
+# Push a tag such as clarion_sim-0.1.0 (the version in pack.pl) on a commit of
+# main: this tests it, builds the pack archive and attaches it to a GitHub release.
+# Registering the pack with SWI-Prolog stays a manual step, because a registered
+# version can never be replaced. The run's summary shows the commands.
+on:
+  push:
+    tags: ['clarion_sim-*']
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    uses: ./.github/workflows/ci.yml
+
+  release:
+    name: Build and release the archive
+    needs: tests
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    defaults:
+      run:
+        shell: bash
+        working-directory: simulators/clarion/unified
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # the main-branch check needs the history
+
+      - name: Check the tag
+        run: |
+          version=$(sed -n "s/^version('\(.*\)')\./\1/p" pack.pl)
+          if [ "$GITHUB_REF_NAME" != "clarion_sim-$version" ]; then
+            echo "::error::tag $GITHUB_REF_NAME does not match version '$version' in pack.pl"
+            exit 1
+          fi
+          if ! git merge-base --is-ancestor HEAD origin/main; then
+            echo "::error::$GITHUB_REF_NAME is not on main"
+            exit 1
+          fi
+
+      - name: Install SWI-Prolog and Logtalk
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q swi-prolog
+          swipl -g "pack_install(logtalk,[interactive(false)]),halt" -t "halt(1)"
+
+      - name: Build the archive, then install and load it
+        run: ./build_pack.sh --verify
+
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          archive="$GITHUB_REF_NAME.tgz"
+          url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME/$archive"
+          # Fails if the release exists: a published archive must not change
+          gh release create "$GITHUB_REF_NAME" "dist/$archive" --verify-tag \
+            --title "$GITHUB_REF_NAME" \
+            --notes "SWI-Prolog pack. Install with \`?- pack_install('$url').\`"
+          {
+            echo "To register it with SWI-Prolog, try it first, then publish:"
+            echo '```prolog'
+            echo "?- use_module(library(prolog_pack))."
+            echo "?- pack_publish('$url', [register(false)])."
+            echo "?- pack_publish('$url', [])."
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

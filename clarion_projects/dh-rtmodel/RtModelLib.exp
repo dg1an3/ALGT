@@ -35,5 +35,11 @@
       PlanGetMeanDose(),REAL,C,NAME('PlanGetMeanDose')
       PlanGetStructDoseStat(LONG, LONG),REAL,C,NAME('PlanGetStructDoseStat')
       PlanCheckStructure(LONG, REAL),LONG,C,NAME('PlanCheckStructure')
+      PlanComputeOverlap(),LONG,C,NAME('PlanComputeOverlap')
+      PlanGetOverlap(LONG, LONG),LONG,C,NAME('PlanGetOverlap')
+      PlanReviewFlags(),LONG,C,NAME('PlanReviewFlags')
+      PlanAddConstraint(LONG, LONG, REAL),LONG,C,NAME('PlanAddConstraint')
+      PlanFirstFailure(),LONG,C,NAME('PlanFirstFailure')
+      PlanFractionDose(REAL, LONG),REAL,C,NAME('PlanFractionDose')
     END
   END

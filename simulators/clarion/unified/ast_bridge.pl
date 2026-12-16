@@ -128,6 +128,8 @@ bridge_file_attr_list([driver(D)|Rest], [driver(D)|BRest]) :-
     bridge_file_attr_list(Rest, BRest).
 bridge_file_attr_list([name(N)|Rest], [name(N)|BRest]) :-
     bridge_file_attr_list(Rest, BRest).
+bridge_file_attr_list([columns(C)|Rest], [columns(C)|BRest]) :-
+    bridge_file_attr_list(Rest, BRest).
 bridge_file_attr_list([owner(O)|Rest], [owner(O)|BRest]) :-
     bridge_file_attr_list(Rest, BRest).
 bridge_file_attr_list([create|Rest], [create|BRest]) :-
@@ -194,9 +196,10 @@ type_size(string(N), size(N)) :- number(N), !.
 type_size(cstring(N), size(N)) :- number(N), !.
 type_size(pstring(N), size(N)) :- number(N), !.
 type_size(decimal(N), size(N)) :- number(N), !.
-type_size(decimal(N, _), size(N)) :- number(N), !.
+type_size(decimal(N, P), size(N, P)) :- number(N), number(P), !.
 type_size(pdecimal(N), size(N)) :- number(N), !.
-type_size(pdecimal(N, _), size(N)) :- number(N), !.
+type_size(bytes(N), size(N)) :- number(N), !.
+type_size(pdecimal(N, P), size(N, P)) :- number(N), number(P), !.
 type_size(_, none).
 
 % Type with its length, for variables and parameters
@@ -242,6 +245,7 @@ bridge_type_name(cstring, 'CSTRING').
 bridge_type_name(cstring(N), 'CSTRING') :- number(N).
 bridge_type_name(pstring, 'PSTRING').
 bridge_type_name(pstring(N), 'PSTRING') :- number(N).
+bridge_type_name(bytes(N), 'BYTES') :- number(N).   % hidden storage of an array field
 bridge_type_name(string, 'STRING').
 bridge_type_name(string(N), 'STRING') :- number(N).
 bridge_type_name(ref(T), TypeAtom) :- !, bridge_type_name(T, TypeAtom).
@@ -250,8 +254,10 @@ bridge_type_name(group, 'GROUP') :- !.
 bridge_type_name(queue, 'QUEUE') :- !.
 bridge_type_name(any, 'ANY') :- !.
 % LIKE(Ref)[,PRE(P)]: resolved when the variable is created (init_like/5)
-bridge_type_name(like(Ref, Attrs), like(Ref, Pre)) :- !,
-    ( memberchk(pre(P), Attrs), P \== none -> Pre = P ; Pre = none ).
+% With OVER(v) it shares v's storage: like_over(Ref, Pre, v) (init_locals in simulator.pl)
+bridge_type_name(like(Ref, Attrs), Type) :- !,
+    ( memberchk(pre(P), Attrs), P \== none -> Pre = P ; Pre = none ),
+    ( memberchk(over(V), Attrs) -> Type = like_over(Ref, Pre, V) ; Type = like(Ref, Pre) ).
 bridge_type_name(T, T).  % pass through unknown types
 
 %------------------------------------------------------------
@@ -288,6 +294,8 @@ bridge_globals([window(Name, Title, Attrs, Controls)|Rest], Vars,
                [window(Name, Title, Attrs, Controls)|WRest], Main) :-
     bridge_globals(Rest, Vars, WRest, Main).
 % A type alias (SIGNED EQUATE(SHORT)) declares no variable
+bridge_globals([overlay_decl(Name, Marker)|Rest], [var(Name, 'OVERLAY', init(Marker))|VRest], Wins, Main) :- !,
+    bridge_globals(Rest, VRest, Wins, Main).
 bridge_globals([equate(_, type_alias(_))|Rest], VRest, Wins, Main) :- !,
     bridge_globals(Rest, VRest, Wins, Main).
 bridge_globals([equate(Name, Value)|Rest], [var(Name, Type, init(Value))|VRest], Wins, Main) :-
@@ -411,6 +419,9 @@ bridge_params([param(Name, Type)|Rest], [param(TypeAtom, Name)|BRest]) :-
     bridge_params(Rest, BRest).
 
 bridge_locals([], []).
+% No storage of its own: the value is the overlay marker (clarion_overlay.pl)
+bridge_locals([overlay_decl(Name, Marker)|Rest], [local_var(Name, 'OVERLAY', init(Marker))|BRest]) :- !,
+    bridge_locals(Rest, BRest).
 bridge_locals([instance_var(Name, ClassName)|Rest],
               [local_var(Name, custom(ClassName), init(none))|BRest]) :-
     bridge_locals(Rest, BRest).
@@ -586,6 +597,7 @@ bridge_stmt(ref_assign(Var, Expr), ref_assign(Var, expr(BExpr))) :- !,
     bridge_expr(Expr, BExpr).
 
 % Catch-all: pass through
+bridge_stmt(assign_by_name(T, S), assign_by_name(T, S)) :- !.
 bridge_stmt(S, S) :-
     format(user_error, "Warning: ast_bridge unhandled statement: ~w~n", [S]).
 
@@ -657,6 +669,7 @@ bridge_expr(gte(A, B), binop('>=', BA, BB)) :- !, bridge_expr(A, BA), bridge_exp
 % Logical operators
 bridge_expr(and(A, B), binop(and, BA, BB)) :- !, bridge_expr(A, BA), bridge_expr(B, BB).
 bridge_expr(or(A, B), binop(or, BA, BB)) :- !, bridge_expr(A, BA), bridge_expr(B, BB).
+bridge_expr(xor(A, B), binop(xor, BA, BB)) :- !, bridge_expr(A, BA), bridge_expr(B, BB).
 bridge_expr(not(A), not(BA)) :- !, bridge_expr(A, BA).
 
 % String concatenation

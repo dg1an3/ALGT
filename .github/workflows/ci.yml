@@ -5,6 +5,8 @@ on:
     branches: [main, 'feature/**']
   pull_request:
     branches: [main]
+  # release-pack.yml runs these tests before it publishes a release
+  workflow_call:
 
 jobs:
   prolog-simulator-tests:
@@ -52,6 +54,10 @@ jobs:
       - name: Check the medical and RADAR examples use every simulator feature
         working-directory: simulators/clarion/unified
         run: python3 check_example_coverage.py
+
+      - name: Build the clarion_sim pack, then install and run it
+        working-directory: simulators/clarion/unified
+        run: ./build_pack.sh --verify
 
       - name: Run project DLL tests against the simulator
         working-directory: simulators/clarion/unified/dll_standin

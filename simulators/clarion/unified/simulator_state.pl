@@ -58,6 +58,8 @@
 
     % File state operations
     get_file_state/3,
+    struct_values/4,
+    struct_store/4,
     set_file_state/4,
     find_file_by_prefix/3,
 
@@ -164,6 +166,10 @@ get_var(Name, State, Value) :-
     ;  get_vars(State, Vars),
        member(var(Name, Value), Vars)
     ), !.
+% A FILE or QUEUE label used as a value is its record (G = Q)
+get_var(Name, State, Value) :-
+    atom(Name), \+ sub_atom(Name, _, _, _, ':'), file_label(Name, State, FS), !,
+    FS = file_state(_, _, _, _, _, Value, _, _).
 % Implicit EQUATES.CLW constants, used only when no variable of that name exists
 get_var(Name, _, Value) :-
     atom(Name), upcase_atom(Name, U), implicit_equate(U, Value), !.
@@ -196,6 +202,14 @@ set_var(Name, Value, StateIn, StateOut) :-
     ),
     record_values(Value, Vs), same_length(Old, Vs), !,
     bind_raw(N, group_val(P, F, Vs), StateIn, StateOut).
+% Assigning a record or group to a FILE or QUEUE label sets its record (Q = G)
+set_var(Name, Value, StateIn, StateOut) :-
+    atom(Name), \+ sub_atom(Name, _, _, _, ':'),
+    get_vars(StateIn, Vars), \+ memberchk(var(Name, _), Vars),
+    file_label(Name, StateIn, FS), record_values(Value, _), !,
+    FS = file_state(FN, _, _, _, _, _, _, _),
+    set_record(Value, FS, FS1),
+    set_file_state(FN, FS1, StateIn, StateOut).
 set_var(Name, Value, StateIn, StateOut) :-
     ( parse_prefixed_name(Name, Prefix, FieldName),
       set_prefixed_var(Prefix, FieldName, Value, StateIn, StateOut)
@@ -244,6 +258,16 @@ implicit_long_name(Name) :- atom(Name), sub_atom(Name, _, 1, 0, '#').
 implicit_equate('TRUE', 1).
 implicit_equate('FALSE', 0).
 implicit_equate('NULL', null).      % the null reference, as stored by Ref &= NULL
+% MATCH modes (STRPOS, MATCH), values from the Clarion EQUATES.CLW
+implicit_equate('MATCH:SIMPLE', 0).
+implicit_equate('MATCH:WILD', 1).
+implicit_equate('MATCH:REGULAR', 2).
+implicit_equate('MATCH:SOUNDEX', 3).
+implicit_equate('MATCH:NOCASE', 16).
+% CURSOR:* (for SETCURSOR): markers, not Clarion's values; SETCURSOR ignores its argument
+implicit_equate('CURSOR:WAIT', 'cursor:wait').
+implicit_equate('CURSOR:ARROW', 'cursor:arrow').
+implicit_equate('CURSOR:NONE', 'cursor:none').
 
 %% declare_type(+Name, +TypeTerm, +StateIn, -StateOut)
 %  Values later assigned to Name are converted to this type.
@@ -338,6 +362,40 @@ set_record(Value, file_state(N, P, K, F, R, Buf0, Pos, O), file_state(N, P, K, F
         Buf = Buf0
     ).
 
+file_label(Name, State, FS) :-
+    get_files(State, Files), upcase_atom(Name, U),
+    member(FS, Files), FS = file_state(N, _, _, _, _, _, _, _), upcase_atom(N, U), !.
+
+%% struct_values(+Name, +State, -Fields, -Values)
+%% struct_store(+Name, +Values, +StateIn, -StateOut)
+%  A whole structure named in A :=: B: PRE:Record or Label:Record of a FILE or
+%  QUEUE, the FILE/QUEUE label itself, or a GROUP (by label or PRE).
+%  Fields are field(Name, Type, Size) in buffer order.
+struct_values(Name, State, Fields, Values) :-
+    struct_ref(Name, State, Ref), struct_get(Ref, State, Fields, Values).
+struct_store(Name, Values, StateIn, StateOut) :-
+    struct_ref(Name, StateIn, Ref), struct_put(Ref, Values, StateIn, StateOut).
+
+struct_ref(Name, State, file(FN)) :-
+    parse_prefixed_name_first(Name, P, F), same_name(F, 'Record'),
+    ( find_file_by_prefix(P, State, FS) ; file_label(P, State, FS) ), !,
+    FS = file_state(FN, _, _, _, _, _, _, _).
+struct_ref(Name, State, file(FN)) :-
+    atom(Name), file_label(Name, State, FS), !, FS = file_state(FN, _, _, _, _, _, _, _).
+struct_ref(Name, State, group(GN)) :-
+    get_vars(State, Vars), group_by_prefix(Name, Vars, GN, _), !.
+
+struct_get(file(FN), State, Fields, Values) :-
+    get_file_state(FN, State, file_state(_, _, _, Fields, _, Values, _, _)).
+struct_get(group(GN), State, Fields, Values) :-
+    get_vars(State, Vars), memberchk(var(GN, group_val(_, Fields, Values)), Vars).
+struct_put(file(FN), Values, StateIn, StateOut) :-
+    get_file_state(FN, StateIn, file_state(N, P, K, F, R, _, Pos, O)),
+    set_file_state(FN, file_state(N, P, K, F, R, Values, Pos, O), StateIn, StateOut).
+struct_put(group(GN), Values, StateIn, StateOut) :-
+    get_vars(StateIn, Vars), memberchk(var(GN, group_val(P, Fields, _)), Vars),
+    bind_raw(GN, group_val(P, Fields, Values), StateIn, StateOut).
+
 % Group field access by prefix, or by the group's own label when it has no
 % PRE (ResultsG.Version, Copy:SIT_ID). Names are case-insensitive.
 get_group_field(Prefix, FieldName, State, Value) :-
@@ -361,6 +419,10 @@ group_by_prefix(Prefix, Vars, GroupName, G) :-
         member(var(group_prefix(P), GroupName), Vars), atom(P), upcase_atom(P, U)
     ;   GroupName = Prefix
     ;   ci_var(Prefix, Vars, var(GroupName, group_val(_, _, _)))
+    ;   % A group without PRE whose label has a prefix part (P:Ids) is also Ids:Field
+        upcase_atom(Prefix, U), atom_concat(':', U, Tail),
+        member(var(GroupName, group_val(_, _, _)), Vars), atom(GroupName),
+        upcase_atom(GroupName, GU), atom_concat(_, Tail, GU)
     ),
     memberchk(var(GroupName, G), Vars), G = group_val(_, _, _), !.
 

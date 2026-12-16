@@ -159,11 +159,14 @@ init_globals([group_init(Name, Field, Value)|Rest], StateIn, StateOut) :-
     init_globals(Rest, State1, StateOut).
 init_globals([queue(Name, Fields)|Rest], StateIn, StateOut) :-
     init_globals([queue(Name, '', Fields)|Rest], StateIn, StateOut).
-init_globals([queue(Name, Prefix, Fields)|Rest], StateIn, StateOut) :-
+init_globals([queue(Name, Prefix, Fields0)|Rest], StateIn, StateOut) :-
+    resolve_like_fields(Fields0, StateIn, Fields, Groups),
     create_empty_buffer(Fields, Buffer),
     FileState = file_state(Name, Prefix, [], Fields, [], Buffer, -1, true),
     set_file_state(Name, FileState, StateIn, State1),
-    init_globals(Rest, State1, StateOut).
+    % groups a LIKE expanded, recorded as a FILE's record groups are
+    ( Groups == [] -> State2 = State1 ; bind_raw(file_groups(Name), Groups, State1, State2) ),
+    init_globals(Rest, State2, StateOut).
 % Global object (its CLASS is declared earlier in the module)
 init_globals([instance_global(Name, ClassName)|Rest], StateIn, StateOut) :-
     create_instance(ClassName, StateIn, Instance),
@@ -198,7 +201,8 @@ control_equate_name(check(_, _, equate(Name)), Name).
 control_equate_name(check(_, _, var(Name)), Name).
 control_equate_name(entry(_, _, var(Name)), Name).
 
-init_group(Name, Prefix, Fields, StateIn, StateOut) :-
+init_group(Name, Prefix, Fields0, StateIn, StateOut) :-
+    resolve_like_fields(Fields0, StateIn, Fields, _),
     create_group_value(Fields, GroupValue),
     set_var(Name, group_val(Prefix, Fields, GroupValue), StateIn, State1),
     % Also register prefix -> group name mapping if prefix is non-empty
@@ -236,6 +240,36 @@ like_field_type(Ref, S, Type, Size) :-
     field_index(F, Fields, I),
     nth0(I, Fields, field(_, Type, Size)).
 
+%% resolve_like_fields(+Fields, +State, -Resolved, -Groups)
+% A QUEUE or GROUP field declared LIKE(Ref) takes Ref's layout. A GROUP of a
+% FILE record (LIKE(PRE:Group)) or a whole record or group becomes its
+% fields, flattened as record groups are, so Name.Sub reaches them by the
+% last component; Groups lists each such field as Name-LeafNames. A field
+% takes the referenced field's type, so values are coerced as Ref's are. A
+% Ref that is not declared yet is left as it was.
+resolve_like_fields([], _, [], []).
+resolve_like_fields([field(N, like(Ref, _), _)|Fs], S, Out, Groups) :-
+    like_layout(Ref, S, Layout), !,
+    (   Layout = fields(Sub)
+    ->  append(Sub, Rest, Out),
+        findall(L, member(field(L, _, _), Sub), Leaves), Groups = [N-Leaves|Gs]
+    ;   Layout = type(T, Sz), Out = [field(N, T, Sz)|Rest], Groups = Gs
+    ),
+    resolve_like_fields(Fs, S, Rest, Gs).
+resolve_like_fields([F|Fs], S, [F|Rest], Gs) :-
+    resolve_like_fields(Fs, S, Rest, Gs).
+
+like_layout(Ref, S, fields(Sub)) :-
+    parse_prefixed_name(Ref, Prefix, G),
+    find_file_by_prefix(Prefix, S, file_state(File, _, _, FFields, _, _, _, _)),
+    get_vars(S, Vars), memberchk(var(file_groups(File), Groups), Vars),
+    member(G0-Names, Groups), same_name(G0, G), !,
+    findall(F, ( member(Nm, Names), field_index(Nm, FFields, I), nth0(I, FFields, F) ), Sub).
+like_layout(Ref, S, type(T, Sz)) :-
+    like_field_type(Ref, S, T, Sz), !.
+like_layout(Ref, S, fields(Sub)) :-
+    like_fields(Ref, S, Sub).
+
 create_group_value([], []).
 create_group_value([field(_, Type, Size)|Rest], [Value|Values]) :-
     default_value(Type, Size, Value),
@@ -252,7 +286,9 @@ init_file(Name, Attrs, Contents, StateIn, StateOut) :-
     ( member(name(FileName), Attrs) -> set_var(file_name(Name), FileName, State1, State2) ; State2 = State1 ),
     set_var(file_driver(Name), Driver, State2, State3),
     ( memberchk(groups(Groups), Attrs) -> true ; Groups = [] ),
-    bind_raw(file_groups(Name), Groups, State3, StateOut).
+    bind_raw(file_groups(Name), Groups, State3, State4),
+    % file_columns(Name): [Field-Column] for the fields declared with NAME('Column')
+    ( memberchk(columns(Cols), Attrs) -> bind_raw(file_columns(Name), Cols, State4, StateOut) ; StateOut = State4 ).
 
 extract_keys([], []).
 extract_keys([key(KeyName, KeyFields, Attrs)|Rest],
@@ -378,6 +414,9 @@ assign_member(VarName, FieldName, Value, StateIn, StateOut) :-
         )
     ).
 
+assign_element(ArrayName, Index, Value, StateIn, StateOut) :-
+    overlay_var(ArrayName, StateIn, Marker), !,
+    overlay_set(Marker, Index, none, Value, StateIn, StateOut).
 assign_element(ArrayName, Index, Value0, StateIn, StateOut) :-
     ( declared_type(ArrayName, StateIn, Type, Size)
     -> coerce(Type, Size, Value0, Value)
@@ -421,7 +460,9 @@ exec_statement(array_update(Name, IndexExpr, Field, Op, Expr), StateIn, StateOut
 exec_statement(array_field_assign(ArrayName, IndexExpr, Field, Expr), StateIn0, StateOut, normal) :- !,
     eval_full_expr(IndexExpr, StateIn0, StateIn1, Index),
     eval_full_expr(Expr, StateIn1, StateIn, Value),
-    (   get_var(ArrayName, StateIn, Array),
+    (   overlay_var(ArrayName, StateIn, Marker)
+    ->  overlay_set(Marker, Index, Field, Value, StateIn, StateOut)
+    ;   get_var(ArrayName, StateIn, Array),
         array_element(Array, Index, Elem),
         ( Elem = group_val(P, Fields, Values) -> NewElem = group_val(P, Fields, NewValues)
         ; Elem = group_val(Fields, Values) -> NewElem = group_val(Fields, NewValues) )
@@ -569,9 +610,25 @@ exec_statement(select(_), State, State, normal) :- !.
 exec_statement(beep, State, State, normal) :- !.
 exec_statement(display, State, State, normal) :- !.
 
+% Target :=: Source: each Target field takes the Source field of the same name
+% (prefixes are not part of the name; names are compared ignoring case)
+exec_statement(assign_by_name(Target, Source), StateIn, StateOut, normal) :- !,
+    (   struct_values(Source, StateIn, SFs, SVs),
+        struct_values(Target, StateIn, TFs, TVs0)
+    ->  maplist(by_name_value(SFs, SVs), TFs, TVs0, TVs),
+        struct_store(Target, TVs, StateIn, StateOut)
+    ;   throw(error(statement_failed(assign_by_name(Target, Source)), assign_by_name(Target, Source)))
+    ).
+
 % Catch-all
 exec_statement(Stmt, State, State, normal) :-
     format(user_error, "Warning: Unimplemented statement: ~w~n", [Stmt]).
+
+by_name_value(SFs, SVs, field(N, Type, Size), Old, New) :-
+    (   nth1(I, SFs, field(SN, _, _)), same_name(SN, N)
+    ->  nth1(I, SVs, V), coerce(Type, Size, V, New)
+    ;   New = Old
+    ).
 
 %------------------------------------------------------------
 % Expression Evaluation (extended)
@@ -631,7 +688,9 @@ eval_full_expr(array_access(ArrayName, IndexExpr), StateIn, StateOut, Value) :- 
 % A[i].Field — field of a GROUP array element (0 if the element is not a group)
 eval_full_expr(array_field_access(ArrayName, IndexExpr, Field), StateIn, State, Value) :- !,
     eval_full_expr(IndexExpr, StateIn, State, Index),
-    ( get_var(ArrayName, State, Array),
+    ( overlay_var(ArrayName, State, Marker)
+    -> overlay_get(Marker, Index, Field, State, Value)
+    ; get_var(ArrayName, State, Array),
       array_element(Array, Index, Elem),
       ( Elem = group_val(_, Fields, Values) ; Elem = group_val(Fields, Values) )
     -> get_group_field(Field, Fields, Values, Value)
@@ -919,10 +978,16 @@ builtin_args(_, [], State, State, []).
 % SORT keys: the parser reads "-Key" as 0 - Key; keep it as a descending key, not a number
 builtin_args('SORT', [binop(-, number(0), var(Key))|Args], StateIn, StateOut, [neg(var(Key))|Args1]) :- !,
     builtin_args('SORT', Args, StateIn, StateOut, Args1).
+% ADD(Queue, -Key, ...) too; its first argument is the queue, so a file's ADD is not affected
+builtin_args('ADD', [binop(-, number(0), var(Key))|Args], StateIn, StateOut, [neg(var(Key))|Args1]) :- !,
+    builtin_args('ADD', Args, StateIn, StateOut, Args1).
 builtin_args(UName, [Arg0|Args], StateIn, StateOut, [Arg1|Args1]) :-
     ( about_the_name(UName) -> Arg = Arg0 ; resolve_ref_arg(Arg0, StateIn, Arg) ),
     ( simple_arg(Arg)
     -> Arg1 = Arg, State1 = StateIn
+    ; Arg = array_access(N, IndexExpr), memberchk(UName, ['CLEAR', 'SIZE']), overlay_var(N, StateIn, _)
+    -> eval_full_expr(IndexExpr, StateIn, State1, Index),   % the element itself, not its value
+       Arg1 = array_access(N, number(Index))
     ;  eval_full_expr(Arg, StateIn, State1, Value),
        ( number(Value) -> Arg1 = number(Value)
        ; compound(Value) -> Arg1 = evaluated(Value)
@@ -1045,16 +1110,15 @@ leave_frame(CallState, Inner, StateOut) :-
     vars_assoc(Shadowed, ShadowAssoc),
     % Names the callee made up itself are dropped. (Not findall/3: it would
     % copy every array on every return.)
-    foldl([var(Key, _), G0, G]>>
-          (   ( key_in(Key, InnerKeys)
-              -> get_assoc(Key, ShadowAssoc, Value)
-              ;  get_assoc(Key, InnerAssoc, Value)
-              )
-          ->  G = [var(Key, Value)|G0]
-          ;   G = G0
-          ),
-          GlobalsBefore, [], GlobalsRev),
-    reverse(GlobalsRev, Globals),
+    % A helper, not a yall lambda: a lambda is copied on every call, and this
+    % one would carry both assocs, i.e. every variable's value.
+    foldl(keep_global(InnerKeys, ShadowAssoc, InnerAssoc), GlobalsBefore, [], GlobalsRev),
+    reverse(GlobalsRev, Globals0),
+    % System settings ('$system'(Name), e.g. SETTODAY's date) outlive the procedure
+    % that first set them.
+    findall(V, ( member(V, InnerVars), V = var('$system'(_), _), \+ memberchk(V, Globals0) ), New0),
+    exclude([var(K, _)]>>memberchk(var(K, _), Globals0), New0, New),
+    append(Globals0, New, Globals),
     CallerFrame = frame(CallerKeys, Locals),
     ( CallerKeys == none
     -> Vars = Globals
@@ -1064,6 +1128,15 @@ leave_frame(CallState, Inner, StateOut) :-
     CallState = state(_, Procs, _, _, _, _, Self, UI, Cont),
     Inner = state(_, _, Out, Files, Err, Classes, _, _, _),
     StateOut = state(Vars, Procs, Out, Files, Err, Classes, Self, UI, Cont).
+
+keep_global(InnerKeys, ShadowAssoc, InnerAssoc, var(Key, _), G0, G) :-
+    (   ( key_in(Key, InnerKeys)
+        -> get_assoc(Key, ShadowAssoc, Value)
+        ;  get_assoc(Key, InnerAssoc, Value)
+        )
+    ->  G = [var(Key, Value)|G0]
+    ;   G = G0
+    ).
 
 % frame_globals(+State, -frame(Keys, LocalVars), -Globals)
 frame_globals(State, frame(Keys, Locals), Globals) :-
@@ -1095,7 +1168,9 @@ key_in(Key, Keys) :- memberchk(Key, Keys).
 
 vars_assoc(Vars, Assoc) :-
     empty_assoc(Empty),
-    foldl([var(K, V), A0, A]>>put_assoc(K, A0, V, A), Vars, Empty, Assoc).
+    foldl(put_var_assoc, Vars, Empty, Assoc).
+
+put_var_assoc(var(K, V), A0, A) :- put_assoc(K, A0, V, A).
 
 replace_vars(Vars, state(_, Procs, Out, Files, Err, Classes, Self, UI, Cont),
                    state(Vars, Procs, Out, Files, Err, Classes, Self, UI, Cont)).
@@ -1282,6 +1357,14 @@ init_locals([], State, State).
 init_locals([local_var(Name, like(Ref, Pre), _)|Rest], StateIn, StateOut) :- !,
     init_like(Name, Ref, Pre, StateIn, State1),
     init_locals(Rest, State1, StateOut).
+% Name LIKE(T),PRE(P),OVER(V): no storage of its own. Name and P:Field are V's
+% group (V is usually a *GROUP parameter: then the caller's group).
+init_locals([local_var(Name, like_over(_, Pre, Over), _)|Rest], StateIn, StateOut) :- !,
+    get_vars(StateIn, Vars),
+    ( alias_of(Over, Vars, Target) -> true ; Target = Over ),
+    bind_raw(Name, alias(Target), StateIn, State1),
+    ( Pre \== none -> bind_raw(group_prefix(Pre), Target, State1, State2) ; State2 = State1 ),
+    init_locals(Rest, State2, StateOut).
 init_locals([var(Name, Type, SizeSpec)|Rest], StateIn, StateOut) :-
     default_value(Type, SizeSpec, Default),
     set_var(Name, Default, StateIn, State1),

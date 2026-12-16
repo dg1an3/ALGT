@@ -29,14 +29,15 @@ storage_memory.lgt    ← Logtalk in-memory storage backend
 storage_csv.lgt       ← Logtalk CSV file storage backend
 storage_odbc.lgt      ← Logtalk ODBC database storage backend
 storage_dispatcher.lgt ← Logtalk dispatcher (routes by DRIVER)
-clarion_types.pl      ← Declared-type conversion (padding, wrap-around), comparison, byte sizes
+clarion_types.pl      ← Declared-type conversion (padding, wrap-around, DECIMAL places), comparison, byte sizes
+clarion_overlay.pl    ← Arrays and DIM'd GROUPs laid OVER a STRING's bytes: layout, byte encoding
 clarion_dates.pl      ← Clarion standard dates/times and database column conversion
 ui_protocol.lgt       ← Logtalk protocol (interface) for UI backends
 ui_simulation.lgt     ← Logtalk headless UI backend for testing
 ui_dispatcher.lgt     ← Logtalk UI dispatcher (routes by backend type)
 loader.lgt            ← Logtalk loader for all backend objects
 scenario_*.pl         ← From modular (unchanged)
-test_unified.pl       ← Test suite (includes test_fidelity.pl: language semantics; test_parse_coverage.pl)
+test_unified.pl       ← Test suite (includes test_fidelity.pl: language semantics; test_parse_coverage.pl; test_form_gaps.pl)
 clarion_preproc.pl    ← COMPILE/OMIT conditional-compile pre-pass
 ```
 
@@ -80,8 +81,8 @@ The simple parser creates a `_main` procedure from PROGRAM's CODE section. The b
 
 ## Key Fixes Applied to Modular Simulator
 
-### 1. Integer division (simulator_eval.pl)
-Clarion LONG / LONG must produce integer results. Changed `eval_binop('/', L, R, Result)` to use `//` for integer operands.
+### 1. Division (simulator_eval.pl)
+`/` divides in decimal: `1 / 3` is 0.333..., and an integer type truncates only when the result is stored (`L = 7 / 2` gives 3). An exact quotient of integers stays an integer. (Integer operands used to divide with `//`; see section 20.)
 
 ### 2. eval_full_expr for binop (simulator.pl)
 Added `eval_full_expr(binop(Op, Left, Right), ...)` that recursively uses `eval_full_expr` for sub-expressions. This is needed because `eval_expr` (in simulator_eval.pl) cannot handle `call(...)` expressions inside binop operands (e.g., `ERRORCODE() = 0`).
@@ -187,7 +188,7 @@ Found by a parse-coverage survey:
 - **Also fixed:** `exec_call` reset the caller's SELF context to `none` after any procedure call, so a method that called a procedure could no longer use `SELF`. The caller's SELF is now restored.
 
 ### 12. FILE declarations, unique keys, case-insensitive names, builtins (2026-11-24)
-- **FILE declarations** (parser): KEYs are kept (they were parsed and discarded, so `GET(file, key)` on a declared FILE always failed), plus key `NAME()`, file flags (`THREAD`, `BINDABLE`, ...), `RECORD,PRE()`, field attributes (`NAME('x |NULLABLE')`, `DIM`, `OVER`, `BINARY`), inline `GROUP,PRE()` / `GROUP,DIM(n),OVER(x)`, `ULONG` (simulated as LONG), and a keyword as the FILE label (`Prompt FILE`, `Queue FILE`). A DIM'd group inside a record is flattened as a single element.
+- **FILE declarations** (parser): KEYs are kept (they were parsed and discarded, so `GET(file, key)` on a declared FILE always failed), plus key `NAME()`, file flags (`THREAD`, `BINDABLE`, ...), `RECORD,PRE()`, field attributes (`NAME('x |NULLABLE')`, `DIM`, `OVER`, `BINARY`), inline `GROUP,PRE()` / `GROUP,DIM(n),OVER(x)`, `ULONG` (simulated as LONG), and a keyword as the FILE label (`Prompt FILE`, `Queue FILE`). A group with both DIM and OVER is an overlay (section 20); any other inline group is flattened.
 - **Unique keys**: `init_file` records keys without `DUP` as `file_unique_keys(File)`. `ADD`, and `PUT` onto another record's values, set ERRORCODE 40 (Creates Duplicate Key) and leave the file unchanged.
 - **Case-insensitive names**: variables, file names, prefixes and record fields fall back to a case-insensitive match when the exact name is not found (e.g. `O:OPtionsMask` for a parameter declared `O:OptionsMask`, `PRE:EDIT_DATE` for a field `Edit_Date`). Caveat: a local whose name differs only in case from a global updates the global instead of shadowing it.
 - **Builtins**: `BAND`, `BOR`, `BXOR`, `DATE(m,d,y)` (days since 28 Dec 1800, so `DATE(1,1,1801)` = 4), `NAME(file)` (returns the label, not the NAME() attribute), `ASSERT(cond[, msg])` (logs and continues). `TRUE`/`FALSE` are predefined when no variable has that name.
@@ -236,7 +237,7 @@ Found by a parse-coverage survey:
 - **Labels:** non-reserved words (`NAME`, `ADD`, `KEY`, ...) are ordinary identifiers. A program's own procedure hides a built-in of the same name, except when the first argument is a FILE or QUEUE.
 - **REAL** values are always floats, so a whole REAL no longer divides as an integer; `SQRT` returns REAL; text shows `7`, not `7.0`.
 - **GROUP fields** are reached by PRE or by group name. `G.Field` used to create a separate variable.
-- **Limits:** arrays are lists, so large ones are slow (`DcInit` takes about 40 s; PenBeamIndens is not practical). `DIM` on a GROUP or RECORD field is parsed and dropped.
+- **Limits:** arrays are lists, so large ones are slow (`DcInit` takes about 40 s; PenBeamIndens is not practical). `DIM` on a GROUP or RECORD field is parsed and dropped, except `GROUP,DIM(n),OVER(x)` (section 20).
 
 ### 18. Running the projects' DLL tests without the DLL (2026-11-25)
 - `python3 dll_standin/run_dll_test.py ../../../clarion_projects/dh-mtl/test_mtllib.py` runs a project's Python test with `ctypes` replaced, so `CDLL('X.dll')` runs `X.clw` in the simulator. Passing: OptimLib, MtlLib, RtModelLib, MathLib (CI runs these four).
@@ -245,7 +246,7 @@ Found by a parse-coverage survey:
 
 ### 19. INCLUDE and stub-file declarations
 - **`INCLUDE('file')[,ONCE]`** is expanded by the pre-pass when `parse_clarion(Src, AST, [include_dirs(Dirs)])` is given and the file is found in one of the directories (searched in order, exact file name). The file's lines replace the INCLUDE line, recursively; `ONCE` skips a repeat. Not expanded: an INCLUDE with a section name, a file that is not found, or any call without `include_dirs`. Line numbers after an expanded INCLUDE no longer match the original file.
-- **QUEUE attributes** (`QUEUE,TYPE`, `,PRE()`, `,THREAD`, ...) are accepted in any order; only PRE is kept.
+- **QUEUE attributes** (`QUEUE,TYPE`, `,PRE()`, `,THREAD`, ...) are accepted in any order; PRE and TYPE are kept (TYPE: section 20).
 - **`GROUP,DIM(n)`** at module level parses; only one element is simulated.
 - **CLASS attributes** `MODULE('f')`, `LINK('f')`, `DLL()`, ... are accepted and ignored.
 - **MAP parameters** may be typed with a CLASS name (`*WinMgrClass w`, `<Cls c>`, as in procedure definitions), and `*SHORT[] A` (array by reference) is accepted in MAP and procedure parameters; the bound is not kept.
@@ -256,7 +257,42 @@ Found by a parse-coverage survey:
 - **Locals:** instance declarations (`Name ClassName`) accept colon-qualified labels and must be on one line (so `Code` / `WinMgr.Init()` is not read as an instance); unnamed group fields accept an offset (`SHORT(?Ctl+POPUP:SUBSTART)`).
 - **Result:** a multi-file program (main, form, stub classes, stub functions) parses and bridges with `include_dirs([ProgramDir, SystemIncludeDir])`. Running such a form is not yet attempted.
 
-### 20. Example projects follow the simulator (2026-12-11)
+### 20. Structures, overlays and decimals from a large legacy form (2026-12-10)
+Tests: `test_form_gaps.pl` (one case per construct).
+- **GROUP/QUEUE types:** `QUEUE(T)` / `GROUP(T)` start with the fields of `T` (declared `,TYPE`, anywhere, before or after use), and a label typed by a type (`ItemQ  ItemQType`) is a QUEUE (no PRE: `ItemQ:Field`) or a group `LIKE(T)`. Done by `resolve_types/2` after `resolve_constants/2`; the markers `type_decl` and `type_base(T)` do not reach the bridge.
+- **`LIKE(PRE:Record)` / `LIKE(Group)` as a field** of a QUEUE, GROUP or RECORD is a group of the referenced fields (opened at parse time).
+- **`A :=: B`** copies fields by name (ignoring prefix and case) between FILE/QUEUE buffers (`PRE:Record`, `Label:Record` or the label) and groups. It used to be parsed and ignored.
+- **A FILE or QUEUE label as a value** is its record (`G = Q`), and assigning a record or group to the label sets the record (`Q = G`).
+- **`ADD(Queue, Key[, Key...])`** inserts the buffer in key order (after the last entry that is not greater; `-Key` descending), and POINTER is the new entry.
+- **`DIM(a, b, ...)`** is a flat row-major array; `A[i, j]` becomes the linear index at parse time. **`MAXIMUM(A, n)`** is the n-th dimension, a parse-time constant (runtime fallback: one-dimension arrays and overlays). **`SIZE(x)`** of a declared variable or field (also `PRE:Field` of a FILE or GROUP) is a constant, so `DIM(SIZE(S))` works.
+- **`SELECT(?)`**, **`DISPLAY(?c)`** and **`DISPLAY(?first, ?last)`** parse (no-ops).
+- **DECIMAL(n, p) / PDECIMAL(n, p)** carry p (`size(n, p)`) and round to p places, half away from zero, on assignment. A whole value is stored as an integer, so 1800 and 3600 / 2.0 are equal and give the same record image. `/` divides in decimal (section 1).
+- **Overlays** (`clarion_overlay.pl`): `GROUP,DIM(n),OVER(x)` in a FILE/QUEUE/GROUP and `Name TYPE,DIM(n),OVER(x)` (local or global) have no storage. `resolve_overlays/2` takes them out of the field list and declares `overlay_decl(Name, overlay(Base, Offset, ElemSize, Dim, Layout))` next to the structure (a FILE's go to the globals); the bridge makes that marker the variable's value. In a structure with `PRE(P)` the overlay is `P:Name` over `P:x`, otherwise `Label:Name` over `Label:x`. `A[i]`, `A[i].Field`, `CLEAR(A)`, `CLEAR(A[i])`, `SIZE(A)`, `SIZE(A[i])` and `MAXIMUM(A, 1)` read and write the bytes of the base STRING, so copying the record (`:=:`, `ADD`/`GET`) carries the elements. An overlay larger than a STRING declared beside it is a parse error (`overlay_too_big`). `Name LIKE(PRE:Record)[,PRE(P)]` and `LIKE(Group)` (local or global) get the referenced structure's overlays as `P:Name` over `P:x` (`Name:...` without a PRE). A record read from a database typically has zero bytes there, not spaces: give a fixture zero bytes when the code compares record images.
+- **Byte formats** (from the Clarion documentation, not checked against the compiler): integers little-endian two's complement; REAL/SREAL IEEE 754; PDECIMAL packed BCD with the sign in the last nibble (F +, D -); DECIMAL with the sign in the first nibble (0 +, F -); STRING space-padded, CSTRING NUL-terminated, PSTRING length-prefixed.
+- **`L:G LIKE(T),PRE(L),OVER(pg)`** with `pg` a `*GROUP` parameter (or any group) has no storage of its own: `L:G` and `L:Field` are the caller's group (`like_over/3` type, bound in `init_locals`).
+- **Built-ins:** `STRPOS(s, pattern[, mode])` with `MATCH:Simple`/`Wild`/`Regular` (default) and `MATCH:NoCase`, through library(pcre); Clarion's `{ }` groups are read as `( )`; `MATCH:Soundex` throws. `MATCH:*` are implicit equates. `CHARLEN` (one byte is one character), `INRANGE`. `INSTRING(sub, s [, step [, start]])` as documented: step defaults to `LEN(sub)` and start to 1, so `INSTRING('world', 'hello world')` is 0; pass a step of 1 to try every position. (Until 2026-12-11 the simulator searched every position and read a third argument as the start.)
+- **`BSTRING`** (OLE BSTR) is a variable-length string.
+- **String literals** are decoded as the compiler reads them: `<n>` and `<n,n,...>` are characters by code (decimal, or hex with a trailing `h`), `<<` is `<`, `X{n}` repeats `X` n times, `{{` is `{`. This applies to expressions, `EQUATE('...')` and `STRING('...')` initial values. (Until 2026-12-11 the text was kept as written, so `'<13,10>'` was 8 characters.)
+- **Declarations:** a QUEUE or GROUP field `LIKE(PRE:Group)` gets the group's fields (a FILE record group, flattened, gives its leaf fields); `Name GROUP(Type).` inside a structure is `LIKE(Type)`; `DIM(EQUATE)` on fields; global variables take `STATIC`, `THREAD`, `NAME`; MAP prototypes take `PROC`.
+- **FILE field `NAME('Column')`** is kept: the file's `columns([Field-Column])` attribute, bound at run time as `file_columns(File)`, for code that maps SQL result columns to fields (the column of a SQL driver is the NAME, not the label). The NAMEs of fields outside a FILE are dropped.
+- **Operators and built-ins:** `XOR`; `SETCURSOR` (no effect), with `CURSOR:Wait`/`Arrow`/`None` as implicit equates. A keyed QUEUE `ADD`/`SORT` finds key fields named with a colon prefix (`PRE(M:Q)`, `M:Q:Field`).
+- **Speed:** a procedure return no longer copies the caller's whole state in a `yall` lambda (copy_term on every global); a long run with many calls was over 90% copying.
+- **Not yet:** an OVER group without DIM is still flattened (its fields have their own storage), and DIM on a group without OVER still simulates one element.
+
+### 21. Declarations and literals from the shared include files (2026-12-11)
+Tests: `test_form_gaps.pl`; the examples `structures.clw`, `literals_and_builtins.clw` and `procedure_features.clw` in `clarion_projects/clarion_examples/`, whose `Demo()` results `test_example_demos` checks.
+- **Array fields in a FILE, GROUP or QUEUE:** `Name Type,DIM(n)` and `Name LIKE(x),DIM(n)` used to lose the DIM (a scalar field, silently). Now `expand_dim_fields/2` (after `resolve_constants/2`) turns each into a scalar overlay (`overlay_field`, see section 20) over a hidden field `Name$dim` declared just before it: a STRING for text elements, otherwise the internal type `BYTES`, which starts and CLEARs to zero bytes. So elements start at 0 (or spaces), `CLEAR`, `ADD`/`GET`, `=` and `:=:` carry them, and `SIZE` counts them. `Name Type,DIM(n),OVER(x)` is the same overlay over the sibling `x`. `LIKE(x),DIM(n)` takes the element type of `x` (a `PRE:Field` of a FILE, or of a GROUP/QUEUE with a PRE, or a global); an unknown `x` is a parse error (`like_dim`). Only one constant dimension (`dim_field` error otherwise). `Group.Field[i]` on a GROUP without PRE reaches the overlay `Group:Field`.
+- **Type EQUATEs:** `HANDLE EQUATE(UNSIGNED)` (also `SIGNED`, `BOOL`, and the plain types) makes `HANDLE` a type for globals, locals and structure fields (`resolve_type_aliases/2`, the first pass). `SIGNED`/`BOOL` are LONG, `UNSIGNED` is ULONG.
+- **Numbers:** binary `0101b` and octal `17o` / `17q` literals.
+- **Labels:** an EQUATE label may end in `$` or in colons (`RPT:SUM$`, `NEXT_BIT:::`), in declarations and in expressions. In an expression trailing colons count only when no name or number follows, so `S[I : J]` is a slice; `S[I:J]` without spaces reads the label `I:J`, as the compiler does.
+- **Prototypes and types:** `<*TypeName Name>` (an omittable by-reference QUEUE/GROUP of a named type) in MAP and PROCEDURE; type names with colons (`Item:Type`) in `QUEUE(T)`, `GROUP(T).`, and as the type of a label.
+- **Constant expressions** (EQUATE values, sizes): `CHR(n)` is a one-character string, `VAL('c')` its code, `A & B` joins strings (`INDENT EQUATE(SP & SP)`). `STRING(SIZE(x))` takes the size of `x` (a variable, a field, or `PRE:Record`: the sum of the record's fields, overlays excluded); a size it cannot tell gives a warning and a plain STRING, as before.
+- **Declarations on one line:** `;` separates declarations as it separates statements (`Save GROUP;STRING(SIZE(PRE:Record)).`), and a field may have no label (`STRING(10)`, `BYTE,DIM(n)`), named `$unnamedN`. Assigning a record to a GROUP of another layout stores the record's values in the group (save and restore work; SIZE of the group afterwards does not, and no byte-level reinterpretation is done).
+- **List controls:** `SELECT(?c, n)` and `CHOICE(?c)` find the control's selection ignoring case (`choice_key/3`); a program whose words the simulator respells (`Name` / `NAME`) used to lose the selection.
+- **Names:** a GROUP without PRE whose label has a prefix part, such as the parameter `P:Ids`, is also reached as `Ids:Field`, as the compiler allows.
+- **Built-ins:** `YEAR`, `MONTH`, `DAY`. `SETTODAY(date)` / `SETCLOCK(time)` set what `TODAY()` / `CLOCK()` return (defaults 80000 and 0); a procedure's change stays after it returns (`'$system'(_)` variables are kept by `leave_frame`).
+
+### 22. Example projects follow the simulator (2026-12-11)
 - **`test_examples.pl`** (included by `test_unified.pl`) loads the dH, medical and RADAR example modules and runs the procedures that use simulator features, with the scenarios of the projects' own ctypes tests: RtModelLib plan review, DiagnosisStore counts and ICD categories, RadarLib echo levels, range rings and picture lookups, ModemLib parity, checksum, transfer time and redial. A module that does not load reports whether it failed to parse (and which procedure), to bridge, or to load; a call that fails is named.
 - **`check_example_coverage.py`** holds the feature catalogue and fails when a feature has no medical or RADAR use (unless waived with a reason) or a builtin in `simulator*.pl` is in no entry. CI runs it; `--markdown` prints the table for a PR.
 - **`init_session/3`** takes `parse_clarion/3` options, so `init_session(Src, S, [include_dirs([Dir])])` expands a module's INCLUDE files. `dll_standin/server.pl` passes the module's own directory.
@@ -304,7 +340,7 @@ call_procedure(Session, ProcName, Args, Result, Session2).
 exec_program(Source, Events, Result).
 ```
 
-## Test Coverage (586 checks as of 2026-11-30; `test_fidelity_any_directory` fails on Windows, also on main: process_create rejects the quoted goal)
+## Test Coverage (628 checks as of 2026-12-11; `test_fidelity_any_directory` fails on Windows, also on main: process_create rejects the quoted goal)
 
 - **Parser + Bridge** (11): MEMBER parse, MathLib, SensorLib, DiagnosisStore, FormDemo, OdbcStore, control_flow.clw PROGRAM
 - **Arithmetic** (4): MathAdd, Multiply with various inputs

@@ -16,6 +16,8 @@
 :- use_module(simulator_eval).
 :- use_module(storage_backend).
 :- use_module(clarion_types).
+:- use_module(clarion_dates, [days_date/2]).
+:- use_module(library(pcre), [re_matchsub/4]).
 
 :- discontiguous builtin_call/5.
 
@@ -67,6 +69,16 @@ drop_spaces(List, List).
 builtin_call('LEN', [Expr], StateIn, StateIn, Len) :-
     eval_expr(Expr, StateIn, Str),
     ( atom(Str) -> atom_length(Str, Len) ; string_length(Str, Len) ).
+
+% INRANGE(value, low, high) - true when low <= value <= high
+builtin_call('INRANGE', [VE, LE, HE], StateIn, StateIn, Result) :-
+    eval_expr(VE, StateIn, V0), eval_expr(LE, StateIn, L0), eval_expr(HE, StateIn, H0),
+    maplist(to_number, [V0, L0, H0], [V, L, H]),
+    ( V >= L, V =< H -> Result = 1 ; Result = 0 ).
+
+% CHARLEN(string) - length in characters (one byte is one character here)
+builtin_call('CHARLEN', [Expr], StateIn, StateOut, Len) :-
+    builtin_call('LEN', [Expr], StateIn, StateOut, Len).
 
 % CHR(code) - character from code
 builtin_call('CHR', [Expr], StateIn, StateIn, Char) :-
@@ -168,26 +180,60 @@ builtin_call('CHOOSE', [Expr, V1|Vs], StateIn, StateIn, Result) :-
     eval_expr(Chosen, StateIn, Result).
 
 % INSTRING(needle, haystack [, start]) - find substring, return position (1-based) or 0
-builtin_call('INSTRING', Args, StateIn, StateIn, Result) :-
-    ( Args = [NeedleExpr, HaystackExpr]
-    -> eval_expr(NeedleExpr, StateIn, Needle),
-       eval_expr(HaystackExpr, StateIn, Haystack),
-       Start = 1
-    ; Args = [NeedleExpr, HaystackExpr, StartExpr]
-    -> eval_expr(NeedleExpr, StateIn, Needle),
-       eval_expr(HaystackExpr, StateIn, Haystack),
-       eval_expr(StartExpr, StateIn, Start0),
-       Start is truncate(Start0)
-    ),
-    to_string(Needle, NS),
-    to_string(Haystack, HS),
-    Offset is Start - 1,
-    ( Offset >= 0, string_length(HS, HLen), Offset < HLen,
-      sub_string(HS, Offset, _, 0, SubHS),
-      sub_string(SubHS, Pos, _, _, NS)
-    -> Result is Pos + Start
-    ;  Result = 0
+% INSTRING(sub, string [, step [, start]]): compare sub at start, start+step, ...
+% (a negative step moves right to left) and return the first position that
+% matches, or 0. Step defaults to LEN(sub), start to 1, as in Clarion: so
+% INSTRING('world', 'hello world') is 0 (positions 1 and 6 are compared) and code
+% that wants every position passes a step of 1.
+builtin_call('INSTRING', [NE, HE|Rest], StateIn, StateIn, Result) :-
+    length(Rest, NR), NR =< 2,
+    eval_expr(NE, StateIn, N0), eval_expr(HE, StateIn, H0),
+    to_string(N0, NS), to_string(H0, HS),
+    string_length(NS, NL), string_length(HS, HL), Last is HL - NL + 1,
+    ( Rest = [StepE|_] -> eval_expr(StepE, StateIn, Step0), Step is truncate(Step0) ; Step = NL ),
+    ( Rest = [_, StartE] -> eval_expr(StartE, StateIn, Start0), Start is truncate(Start0) ; Start = 1 ),
+    (   Step =\= 0, NL > 0,
+        instring_from(Start, Step, Last, NS, NL, HS, P)
+    ->  Result = P
+    ;   Result = 0
     ).
+
+instring_from(P, Step, Last, NS, NL, HS, Found) :-
+    P >= 1, P =< Last,
+    (   P0 is P - 1, sub_string(HS, P0, NL, _, NS)
+    ->  Found = P
+    ;   P1 is P + Step, instring_from(P1, Step, Last, NS, NL, HS, Found)
+    ).
+
+% STRPOS(string, pattern [, mode]) - position of the first match, or 0. Mode is
+% MATCH:Simple (0), MATCH:Wild (1: * and ?), MATCH:Regular (2, the default) or
+% MATCH:Soundex (3, not supported), plus MATCH:NoCase (10h). In a regular
+% expression Clarion groups with { }; they are read as ( ).
+builtin_call('STRPOS', [SE, PE|ModeE], StateIn, StateIn, Result) :-
+    eval_expr(SE, StateIn, S0), eval_expr(PE, StateIn, P0),
+    ( ModeE = [ME] -> eval_expr(ME, StateIn, M0), Mode is truncate(M0) ; Mode = 2 ),
+    to_string(S0, S), to_string(P0, P),
+    Base is Mode /\ 0xF,
+    ( Mode /\ 0x10 =\= 0 -> Opts = [caseless(true)] ; Opts = [] ),
+    strpos_regex(Base, P, Re),
+    (   P == "" -> Result = 0
+    ;   re_matchsub(Re, S, Sub, [capture_type(range)|Opts])
+    ->  get_dict(0, Sub, Start-_), Result is Start + 1
+    ;   Result = 0
+    ).
+
+strpos_regex(0, P, Re) :- !, string_codes(P, Cs), foldl(re_literal, Cs, [], RCs), reverse(RCs, Out), string_codes(Re, Out).
+strpos_regex(1, P, Re) :- !, string_codes(P, Cs), foldl(re_wild, Cs, [], RCs), reverse(RCs, Out), string_codes(Re, Out).
+strpos_regex(2, P, Re) :- !, string_codes(P, Cs), maplist(re_brace, Cs, Out), string_codes(Re, Out).
+strpos_regex(B, _, _) :- throw(error(unsupported_match_mode(B), context('STRPOS', 'MATCH:Soundex is not supported'))).
+
+re_literal(C, Acc, Out) :- ( memberchk(C, `\\^$.|?*+()[]{}`) -> Out = [C, 0'\\|Acc] ; Out = [C|Acc] ).
+re_wild(0'*, Acc, [0'*, 0'.|Acc]) :- !.
+re_wild(0'?, Acc, [0'.|Acc]) :- !.
+re_wild(C, Acc, Out) :- re_literal(C, Acc, Out).
+re_brace(0'{, 0'() :- !.
+re_brace(0'}, 0')) :- !.
+re_brace(C, C).
 
 % SUB(string, position, length) - extract substring (1-based position)
 builtin_call('SUB', [StrExpr, PosExpr, LenExpr], StateIn, StateIn, Result) :-
@@ -203,11 +249,17 @@ builtin_call('SUB', [StrExpr, PosExpr, LenExpr], StateIn, StateIn, Result) :-
     ;  Result = ""
     ).
 
-% TODAY() - current date (mock Clarion date value)
-builtin_call('TODAY', [], StateIn, StateIn, 80000).
-
-% CLOCK() - current time (returns 0 for now)
-builtin_call('CLOCK', [], StateIn, StateIn, 0).
+% TODAY() / CLOCK(): the system date and time. Fixed (date 80000, time 0) so runs repeat,
+% until SETTODAY(date) / SETCLOCK(time) set them, as they set the system clock in Clarion.
+% The clock does not advance by itself.
+builtin_call('TODAY', [], StateIn, StateIn, D) :-
+    ( get_var('$system'(today), StateIn, D) -> true ; D = 80000 ).
+builtin_call('CLOCK', [], StateIn, StateIn, T) :-
+    ( get_var('$system'(clock), StateIn, T) -> true ; T = 0 ).
+builtin_call('SETTODAY', [A], StateIn, StateOut, none) :-
+    eval_expr(A, StateIn, V), D is integer(V), set_var('$system'(today), D, StateIn, StateOut).
+builtin_call('SETCLOCK', [A], StateIn, StateOut, none) :-
+    eval_expr(A, StateIn, V), T is integer(V), set_var('$system'(clock), T, StateIn, StateOut).
 
 % BAND/BOR/BXOR(a, b) - bitwise AND/OR/XOR
 builtin_call('BAND', [A, B], StateIn, StateIn, R) :-
@@ -225,6 +277,11 @@ builtin_call('DATE', [M, D, Y], StateIn, StateIn, R) :-
     date_time_stamp(date(VY, VM, VD, 0, 0, 0, 0, -, -), S),
     date_time_stamp(date(1800, 12, 28, 0, 0, 0, 0, -, -), S0),
     R is round((S - S0) / 86400).
+
+% YEAR/MONTH/DAY(date) - parts of a standard date; 0 gives 0
+builtin_call('YEAR', [A], StateIn, StateIn, R) :- date_part(A, StateIn, year, R).
+builtin_call('MONTH', [A], StateIn, StateIn, R) :- date_part(A, StateIn, month, R).
+builtin_call('DAY', [A], StateIn, StateIn, R) :- date_part(A, StateIn, day, R).
 
 % NAME(file) - the file's label (the NAME() attribute is not kept)
 builtin_call('NAME', [var(FileName)], StateIn, StateIn, FileName) :-
@@ -316,6 +373,11 @@ builtin_call('POWER', [BaseExpr, ExpExpr], StateIn, StateIn, Result) :-
 
 % SIZE(x) - bytes in a record (PRE:Record or file), group, field or variable
 builtin_call('SIZE', [var(Name)], StateIn, StateIn, Size) :-
+    overlay_var(Name, StateIn, overlay(_, _, ESize, Dim, _)), !,
+    Size is ESize * Dim.
+builtin_call('SIZE', [array_access(Name, _)], StateIn, StateIn, ESize) :-
+    overlay_var(Name, StateIn, overlay(_, _, ESize, _, _)), !.
+builtin_call('SIZE', [var(Name)], StateIn, StateIn, Size) :-
     ( size_of(Name, StateIn, Size0) -> Size = Size0
     ; throw(error(unknown_size(Name), context('SIZE', 'Cannot tell how many bytes this is')))
     ).
@@ -402,8 +464,8 @@ prop_key(T, P, Key) :- upcase_atom(P, UP), format(atom(Key), '{PROP}:~w:~w', [T,
 
 builtin_call('CHOICE', [ControlRef], StateIn, StateIn, Value) :-
     ( ControlRef = control_ref(Name) ->
-        atom_concat('__CHOICE__', Name, ChoiceKey),
-        ( get_var(ChoiceKey, StateIn, Value) -> true ; Value = 1 )
+        choice_key(Name, StateIn, ChoiceKey),
+        ( get_vars(StateIn, Vars), memberchk(var(ChoiceKey, V0), Vars) -> Value = V0 ; Value = 1 )
     ; Value = 1
     ).
 
@@ -524,7 +586,15 @@ builtin_call('CLOSE', [var(FileName)], StateIn, StateOut, none) :-
 % file or group field, or variable. (n, which asks for the lowest or
 % highest possible values, is not modelled: the label is cleared.)
 builtin_call('CLEAR', [var(Ref)|_], StateIn, StateOut, none) :-
+    overlay_var(Ref, StateIn, Marker), !,
+    overlay_reset(Marker, all, StateIn, StateOut).
+builtin_call('CLEAR', [var(Ref)|_], StateIn, StateOut, none) :-
     clear_label(Ref, StateIn, StateOut).
+% CLEAR(A[i]): one element of an overlay
+builtin_call('CLEAR', [array_access(Ref, IndexExpr)|_], StateIn, StateOut, none) :-
+    overlay_var(Ref, StateIn, Marker), !,
+    eval_expr(IndexExpr, StateIn, Index),
+    overlay_reset(Marker, Index, StateIn, StateOut).
 
 % A variable or group declared with this whole name (Copy:Record LIKE(...))
 clear_label(Ref, S0, S) :-
@@ -677,6 +747,36 @@ builtin_call('ADD', [var(FileName)], StateIn, StateOut, none) :-
        finish_storage(Code, FileName, NewFileState, StateIn, StateOut),
        ( Code =:= 0 -> format("  [ADD to ~w]~n", [FileName]) ; true )
     ).
+
+% ADD(queue, key, ...) - insert the buffer in key order: after the last entry whose
+% keys are not greater (keys as in SORT, -key descending). POINTER is the new entry.
+builtin_call('ADD', [var(QueueName), Key1|MoreKeys], StateIn, StateOut, none) :-
+    is_queue(QueueName, StateIn),
+    get_file_state(QueueName, StateIn, file_state(N, P, K, Fields, Records, Buffer, _, O)), !,
+    maplist(sort_key_spec(Fields), [Key1|MoreKeys], Specs),
+    ( memberchk(none, Specs)
+    -> throw(error(unknown_key([Key1|MoreKeys]), context('ADD', 'Key is not a field of the queue')))
+    ; true ),
+    insert_position(Records, Buffer, Specs, 0, Pos),
+    length(Before, Pos), append(Before, After, Records),
+    append(Before, [Buffer|After], Records1),
+    set_file_state(QueueName, file_state(N, P, K, Fields, Records1, Buffer, Pos, O), StateIn, State1),
+    set_error(0, State1, StateOut).
+
+insert_position([], _, _, Pos, Pos).
+insert_position([R|Rs], Buffer, Specs, Pos0, Pos) :-
+    (   specs_order(Specs, R, Buffer, (>))
+    ->  Pos = Pos0
+    ;   Pos1 is Pos0 + 1, insert_position(Rs, Buffer, Specs, Pos1, Pos)
+    ).
+
+% Order of record A against B under the key specs
+specs_order([], _, _, (=)).
+specs_order([Spec|Specs], A, B, Order) :-
+    ( Spec = asc(I) -> nth0(I, A, VA), nth0(I, B, VB)
+    ; Spec = desc(I), nth0(I, B, VA), nth0(I, A, VB) ),
+    compare_values(O, VA, VB),
+    ( O == (=) -> specs_order(Specs, A, B, Order) ; Order = O ).
 
 % GET(file, key) - Get record by key (dispatches to storage backend)
 % GET(queue, field) - Get queue entry matching a field
@@ -853,16 +953,19 @@ sort_key_spec(Fields, neg(Key), Spec) :- !,
     sort_key_spec(Fields, Key, Spec0),
     ( Spec0 = asc(I) -> Spec = desc(I) ; Spec = none ).
 sort_key_spec(Fields, Key, Spec) :-
-    ( Key = var(QualifiedName) ->
-        ( parse_prefixed_name(QualifiedName, _, FieldName0) -> true ; FieldName0 = QualifiedName )
-    ; FieldName0 = Key
+    % A PRE may itself hold colons (PRE(M:Q) gives M:Q:Field), so try each way of
+    % splitting the name, then the whole name
+    (   Key = var(QualifiedName)
+    ->  findall(F, parse_prefixed_name(QualifiedName, _, F), Fs), append(Fs, [QualifiedName], Cands)
+    ;   Cands = [Key]
     ),
-    % group members are stored under their own name; accept Group.Member by trying the last segment too
-    ( sort_field_index(Fields, FieldName0, Idx) -> Spec = asc(Idx)
-    ; atomic(FieldName0), atomic_list_concat(Parts, '.', FieldName0), last(Parts, Last),
-      sort_field_index(Fields, Last, Idx) -> Spec = asc(Idx)
-    ; Spec = none
-    ).
+    ( member(C, Cands), key_field_index(Fields, C, Idx) -> Spec = asc(Idx) ; Spec = none ).
+
+% group members are stored under their own name; accept Group.Member by trying the last segment too
+key_field_index(Fields, Name, Idx) :- sort_field_index(Fields, Name, Idx), !.
+key_field_index(Fields, Name, Idx) :-
+    atomic(Name), atomic_list_concat(Parts, '.', Name), last(Parts, Last),
+    sort_field_index(Fields, Last, Idx).
 
 sort_field_index(Fields, Name, Idx) :- nth0(Idx, Fields, field(Name, _, _)), !.
 
@@ -909,7 +1012,7 @@ builtin_call('SELECT', [_Control], StateIn, StateIn, none).
 builtin_call('SELECT', [ControlRef, IndexExpr], StateIn, StateOut, none) :-
     eval_expr(IndexExpr, StateIn, Index),
     ( ControlRef = control_ref(Name) ->
-        atom_concat('__CHOICE__', Name, ChoiceKey),
+        choice_key(Name, StateIn, ChoiceKey),
         set_var(ChoiceKey, Index, StateIn, StateOut)
     ; StateOut = StateIn
     ).
@@ -918,7 +1021,21 @@ builtin_call('SELECT', [ControlRef, IndexExpr], StateIn, StateOut, none) :-
 builtin_call('BEEP', [], StateIn, StateIn, none).
 
 % DISPLAY - Refresh window display (no-op for non-GUI)
+% SETCURSOR([cursor]): the mouse cursor shape; nothing to simulate
+builtin_call('SETCURSOR', _, StateIn, StateIn, none).
 builtin_call('DISPLAY', [], StateIn, StateIn, none).
+% DISPLAY(control) and DISPLAY(first, last) - redraw controls (no-op headless)
+builtin_call('DISPLAY', [_], StateIn, StateIn, none).
+builtin_call('DISPLAY', [_, _], StateIn, StateIn, none).
+
+% MAXIMUM(array, n) - elements in dimension n. The parser replaces it by a constant
+% when the DIM is known; here only a one-dimension array's size is available.
+builtin_call('MAXIMUM', [var(Name), DimExpr], StateIn, StateIn, Max) :-
+    eval_expr(DimExpr, StateIn, Dim),
+    (   Dim =:= 1, get_var(Name, StateIn, V), ( V = array(Max0, _, _) ; V = overlay(_, _, _, Max0, _) )
+    ->  Max = Max0
+    ;   throw(error(unknown_maximum(Name, Dim), context('MAXIMUM', 'Dimension of this array is not known')))
+    ).
 
 % ENABLE/DISABLE - Control visibility (no-op in headless simulation)
 builtin_call('ENABLE', [_], StateIn, StateIn, none).
@@ -1119,3 +1236,17 @@ delete_nth0(N, [H|T], [H|R]) :-
     N1 is N - 1,
     delete_nth0(N1, T, R).
 
+date_part(A, State, Part, R) :-
+    eval_expr(A, State, V), Days is integer(V),
+    ( Days =< 0 -> R = 0
+    ; days_date(Days, date(Y, M, D)),
+      ( Part == year -> R = Y ; Part == month -> R = M ; R = D ) ).
+
+% The variable holding a list control's selection: __CHOICE__Name, found ignoring case
+% (control names ignore case, as all Clarion names do), or made with this spelling
+choice_key(Name, State, Key) :-
+    atom_concat('__CHOICE__', Name, Key0), upcase_atom(Key0, U), get_vars(State, Vars),
+    (   memberchk(var(Key0, _), Vars) -> Key = Key0
+    ;   member(var(K, _), Vars), atom(K), upcase_atom(K, U) -> Key = K
+    ;   Key = Key0
+    ).
