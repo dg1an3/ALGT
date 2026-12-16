@@ -179,8 +179,8 @@ keeps the license in the repository root.
 ### Authorship of earlier commits
 
 Some of this code was committed under the GitHub account `DLaneAtElekta`, in
-part with the email address `derek.lane@elekta.com`. That account is Derek G
-Lane's own: he created it and later associated it with the Elekta organization
-on GitHub. He states that this work was done on his personal time and on his
-personal computer, where git's email setting had inadvertently been set to his
-work address. The commit history is left as it was recorded.
+part with the email address `derek.lane@elekta.com`. That is a personal account
+created by Derek G Lane and later associated with the Elekta organization on
+GitHub. Derek states that this was personal-time work on a personal computer,
+where git's email setting had inadvertently been set to a work address. The
+commit history is left as it was recorded.
