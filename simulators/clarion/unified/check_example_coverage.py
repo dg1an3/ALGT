@@ -19,7 +19,7 @@ The check also fails when the simulator has a builtin that no catalogue entry
 names, so a new builtin cannot be added without deciding where the examples
 use it. A new language feature (statement, declaration, attribute) has no such
 tripwire: add its entry here by hand, with its use in both groups and a check
-in test_examples.pl (see CLAUDE.md, "Examples follow the simulator").
+in test_examples.pl (see AGENTS.md, "Examples follow the simulator").
 """
 import glob
 import os
