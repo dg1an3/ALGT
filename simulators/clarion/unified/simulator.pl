@@ -37,6 +37,8 @@
 :- use_module(simulator_classes).
 :- use_module(simulator_control).
 :- use_module(execution_tracer).
+:- use_module(clarion_parser, []).
+:- use_module(ast_bridge, []).
 :- use_module(clarion_types).
 :- use_module(clarion_arrays).
 :- use_module(library(assoc)).
@@ -50,8 +52,7 @@
 run_file(FileName) :-
     format("Loading: ~w~n", [FileName]),
     ( catch(
-        (clarion_parser:parse_file(FileName, SimpleAST),
-         ast_bridge:bridge_ast(SimpleAST, AST)),
+        load_file_ast(FileName, AST),
         _,
         fail
       ) ->
@@ -67,10 +68,15 @@ run_file(FileName) :-
 
 run_file_traced(FileName, Trace) :-
     format("Loading: ~w~n", [FileName]),
-    clarion_parser:parse_file(FileName, SimpleAST),
-    ast_bridge:bridge_ast(SimpleAST, AST),
+    load_file_ast(FileName, AST),
     format("Executing with tracing...~n~n", []),
     run_ast_traced(AST, Trace).
+
+% load_file_ast(+FileName, -AST): parse a source file and bridge it
+load_file_ast(FileName, AST) :-
+    read_file_to_string(FileName, Source, []),
+    clarion_parser:parse_clarion(Source, SimpleAST), !,
+    ast_bridge:bridge_ast(SimpleAST, AST), !.
 
 run_ast(AST) :-
     run_ast(AST, _FinalState).

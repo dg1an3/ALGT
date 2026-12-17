@@ -2,31 +2,52 @@
 
 SWI-Prolog simulator that parses and executes Clarion 4GL source files. Combines a proven DCG parser with a modular execution engine.
 
-## Quick Start
-
-```bash
-swipl -g "main,halt" -t "halt(1)" test_unified.pl
-```
-
-## Install as a SWI-Prolog pack
+## Install
 
 ```prolog
-?- pack_install(clarion_sim).      % or a git/archive URL once published
-?- use_module(library(clarion_sim)).
-?- clarion_sim_source_dir(D).      % where the readable .pl/.lgt sources live
+?- pack_install(clarion_sim).
 ```
 
-The pack is installed as plain source under `~/.local/share/swi-prolog/pack/clarion_sim/`,
-so every module listed below can be read directly. `prolog/clarion_sim.pl` is the entry
-point and re-exports `clarion.pl`. Requires SWI-Prolog 9+ and the `logtalk` pack.
-A pack must sit at the root of its git repo or archive, so the ALGT monorepo
-publishes it as a release archive.
+Requires SWI-Prolog 9 or later and the `logtalk` pack.
 
-To release a version: set it in `pack.pl`, merge to main, and push the tag
-`clarion_sim-<version>` on main. `.github/workflows/release-pack.yml` tests it and attaches
-the archive to a GitHub release; the run's summary has the `pack_publish/2` commands that
-then register it with SWI-Prolog. A registered version cannot be replaced, so a fix needs
-a new version number.
+## Quick Start
+
+```prolog
+?- use_module(library(clarion_sim)).
+
+?- Source = "  MEMBER()
+  MAP
+    MathAdd(LONG a, LONG b),LONG
+  END
+
+MathAdd PROCEDURE(LONG a, LONG b)
+  CODE
+  RETURN(a + b)
+",
+   exec_procedure(Source, 'MathAdd', [2, 3], Result).
+% Result = 5
+```
+
+The pack is installed as plain source, so every module listed below can be read
+directly. To find the directory:
+
+```prolog
+?- clarion_sim_source_dir(Dir).
+```
+
+The entry point is `clarion_sim.pl` in the prolog directory. It re-exports `clarion.pl`.
+
+## Using it with a coding agent
+
+The pack includes `AGENTS.md`, a guide to the source, the API and the known limits. Agents
+do not look inside installed packs by themselves, so add this to the `AGENTS.md` or
+`CLAUDE.md` of your own project:
+
+```text
+This project uses the clarion_sim SWI-Prolog pack. Before using it, run
+  swipl -g "use_module(library(clarion_sim)),clarion_sim_source_dir(D),writeln(D)" -t halt
+and read AGENTS.md in that directory. The Prolog source there is the reference.
+```
 
 ## Module Overview
 
@@ -35,7 +56,7 @@ a new version number.
 | Module | Role |
 |--------|------|
 | `clarion_preproc.pl` | COMPILE/OMIT conditional-compile pre-pass (line-preserving) |
-| `clarion_parser.pl` | DCG parser — tokenizes and parses `.clw` files into a simple AST |
+| `clarion_parser.pl` | DCG parser: tokenizes and parses Clarion source files into a simple AST |
 | `ast_bridge.pl` | Translates simple parser AST into the modular engine's AST format |
 | `clarion.pl` | Unified API (`parse_clarion`, `exec_procedure`, `init_session`, `call_procedure`, `exec_program`) |
 
@@ -43,37 +64,61 @@ a new version number.
 
 | Module | Role |
 |--------|------|
-| `simulator.pl` | Main executor — statement dispatch, procedure calls, ACCEPT loop |
+| `simulator.pl` | Main executor: statement dispatch, procedure calls, ACCEPT loop |
 | `simulator_eval.pl` | Expression evaluator (arithmetic, comparisons, logical ops) |
 | `simulator_builtins.pl` | Built-in functions (SIZE, ERRORCODE, CLIP, LEFT, UPPER, etc.) |
 | `simulator_state.pl` | Variable state management (get/set, scoping) |
 | `simulator_control.pl` | Control flow (BREAK, CYCLE, EXIT, RETURN) via exceptions |
 | `simulator_classes.pl` | OOP support (class instances, method dispatch) |
+| `clarion_types.pl` | Value conversion and comparison for declared types |
+| `clarion_arrays.pl` | Arrays (DIM) |
+| `clarion_dates.pl` | Standard dates and times |
+| `clarion_overlay.pl` | Variables laid over the bytes of a STRING (OVER) |
 
 ### Storage Backends
 
 | Module | Role |
 |--------|------|
-| `storage_backend.pl` | Storage dispatch — routes file ops to the appropriate backend |
-| `storage_memory.pl` | In-memory record storage (default for testing) |
-| `storage_csv.pl` | CSV file-backed storage |
-| `storage_odbc.pl` | ODBC/SQL database storage |
+| `storage_backend.pl` | Storage dispatch: routes file ops to the appropriate backend |
+| `storage_protocol.lgt` | Interface that every storage backend implements |
+| `storage_dispatcher.lgt` | Chooses the backend from the file's DRIVER attribute |
+| `storage_memory.lgt` | In-memory record storage (default for testing) |
+| `storage_csv.lgt` | CSV file-backed storage |
+| `storage_odbc.lgt` | ODBC/SQL database storage |
+| `loader.lgt` | Loads the Logtalk storage and UI backends |
 
 ### UI Simulation
 
 | Module | Role |
 |--------|------|
 | `ui_backend.pl` | UI backend abstraction |
-| `ui_simulation.pl` | Event queue simulation for WINDOW/ACCEPT loops |
+| `ui_protocol.lgt` | Interface that every UI backend implements |
+| `ui_dispatcher.lgt` | Routes UI operations to the backend, and holds the event queue |
+| `ui_simulation.lgt` | Headless backend for WINDOW/ACCEPT loops |
 
 ### Tracing & Analysis
 
 | Module | Role |
 |--------|------|
 | `execution_tracer.pl` | Execution trace capture, DAG construction, ML exports (PyTorch Geometric, PGM, PyMC, Stan, GNN-VAE) |
-| `templates/` | External Python templates loaded by `execution_tracer.pl` (`analyze_paths.py`, `gnn_vae.py`) |
-| `traces/trace_sensorlib.pl` | SensorLib trace script for comparison against compiled DLL |
+| `templates` | Directory of Python templates loaded by `execution_tracer.pl` (`analyze_paths.py`, `gnn_vae.py`) |
+| `traces` | Directory of scripts that trace sample programs for comparison with the compiled DLLs |
 | `compare_cdb_unified.py` | Three-way trace comparison: CDB debugger vs unified simulator vs original simulator |
+
+### Diagrams and Web UI
+
+| Module | Role |
+|--------|------|
+| `ast_mermaid.pl` | Mermaid sequence diagrams from the parsed AST |
+| `clarion_html.pl` | HTML rendering of a WINDOW |
+| `web_server.pl` | Web pages showing sample source and its parsed AST |
+
+### Bisimulation
+
+| Module | Role |
+|--------|------|
+| `bisimulation.pl` | Framework relating simulator states to compiled DLL states |
+| `state_graph_lemmas.pl` | Checkable lemmas for the state change under each event |
 
 ### Scenario DSL
 
@@ -82,12 +127,15 @@ a new version number.
 | `scenario_dsl.pl` | YAML-like scenario definitions for automated testing |
 | `scenario_ahk.pl` | AutoHotKey script generation from scenarios |
 
-### Tests & Config
+### Tests
 
-| File | Role |
-|------|------|
-| `test_unified.pl` | Test suite (224 checks) |
-| `CLAUDE.md` | Detailed architecture notes, AST translation rules, fix history |
+The main test suite is `test_unified.pl`. It reads sample Clarion projects that are
+not part of the pack, so run it from a clone of the ALGT repository, as with the
+trace and comparison scripts. From the simulators/clarion/unified directory:
+
+```bash
+swipl -g "main,halt" -t "halt(1)" test_unified.pl
+```
 
 ## API
 
@@ -110,22 +158,29 @@ Tracing is built into the simulator. Wrap any execution with `start_trace`/`stop
 ### Basic usage
 
 ```prolog
-:- use_module(simulator).
-:- use_module(execution_tracer).
-:- use_module(clarion).
+% Load the simulator, then the tracer from its source directory
+:- use_module(library(clarion_sim)).
+:- clarion_sim_source_dir(Dir),
+   directory_file_path(Dir, execution_tracer, Tracer),
+   use_module(Tracer).
 
-% Option 1: Use run_file_traced (parses + executes + traces in one call)
-?- run_file_traced('example.clw', Trace).
-
-% Option 2: Wrap any execution manually
+% Wrap any execution
 ?- start_trace,
    exec_procedure(Source, 'MyProc', [1, 2], Result),
    stop_trace(Trace).
 
 % Trace is a dict: trace{events, duration, summary}
+
+% Or run a PROGRAM from a file. This trace also has the graph, as Trace.graph
+?- clarion_sim_source_dir(Dir),
+   directory_file_path(Dir, simulator, Simulator),
+   use_module(Simulator, [run_file_traced/2]).
+?- run_file_traced('example.clw', Trace).
 ```
 
 ### Inspecting the trace
+
+Call these, and the exports below, before `stop_trace`, which clears the recorded data.
 
 ```prolog
 % After start_trace + some execution...
@@ -148,7 +203,7 @@ Tracing is built into the simulator. Wrap any execution with `start_trace`/`stop
 
 ### What gets traced automatically
 
-The simulator emits trace events during execution — no source modification needed:
+The simulator emits trace events during execution, with no source modification needed:
 
 - **Assignments**: variable name, old value, new value, plus data-dependency edges
 - **Branches**: IF/CASE conditions, the evaluated value, which branch was taken
@@ -179,14 +234,5 @@ The execution DAG can be exported for machine learning pipelines:
 ## License
 
 This directory, published as the SWI-Prolog pack `clarion_sim`, is released
-under the MIT License: see [LICENSE](LICENSE). The rest of the ALGT repository
+under the MIT License: see the LICENSE file. The rest of the ALGT repository
 keeps the license in the repository root.
-
-### Authorship of earlier commits
-
-Some of this code was committed under the GitHub account `DLaneAtElekta`, in
-part with the email address `derek.lane@elekta.com`. That is a personal account
-created by Derek G Lane and later associated with the Elekta organization on
-GitHub. Derek states that this was personal-time work on a personal computer,
-where git's email setting had inadvertently been set to a work address. The
-commit history is left as it was recorded.
