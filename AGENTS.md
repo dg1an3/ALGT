@@ -7,7 +7,7 @@ ALGT combines formal verification of medical imaging algorithms with simulators 
 legacy languages, mainly Clarion (a 4GL for database applications): Prolog programs
 parse Clarion source, run it, and compare the results with the compiled DLLs.
 
-Before changing the Clarion simulator, read `simulators/clarion/unified/CLAUDE.md`. It
+Before changing the Clarion simulator, read `simulators/clarion/AGENTS.md`. It
 holds the architecture notes, AST translation rules, language semantics and fix history.
 
 ## Development Environment Check

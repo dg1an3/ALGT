@@ -157,7 +157,7 @@ The short-circuit rules carry over: when v₁ decides an `AND` or `OR`, e₂ is 
 its side effects do not happen, and the result state is σ₁.
 
 This is precisely why `eval_full_expr` exists alongside `eval_expr`
-(both are described in the simulator's [CLAUDE.md](https://github.com/dg1an3/ALGT/blob/main/simulators/clarion/unified/CLAUDE.md), "eval_full_expr for binop").
+(both are described in the simulator's [AGENTS.md](https://github.com/dg1an3/ALGT/blob/main/simulators/clarion/AGENTS.md), "eval_full_expr for binop").
 In the statement rules below, premises are written ⟨e, σ⟩ ⇓ v to keep them short; the
 implementation uses the effectful judgment and passes the resulting state on.
 
@@ -284,7 +284,7 @@ the parameter is bound by value and `copy_out` writes the final value back.
 
 A procedure with a declared return type that returns nothing yields that type's empty
 value. See `exec_call/5`, `exec_proc/9`, `enter_frame/4` and `leave_frame/3` in
-[simulator.pl](https://github.com/dg1an3/ALGT/blob/main/simulators/clarion/unified/simulator.pl), and "Language Semantics" in [CLAUDE.md](https://github.com/dg1an3/ALGT/blob/main/simulators/clarion/unified/CLAUDE.md).
+[simulator.pl](https://github.com/dg1an3/ALGT/blob/main/simulators/clarion/unified/simulator.pl), and "Language Semantics" in [AGENTS.md](https://github.com/dg1an3/ALGT/blob/main/simulators/clarion/AGENTS.md).
 
 `DO routine` (`exec_routine/4`) runs in the scope of its procedure, plus the routine's
 own `DATA` locals, which are removed when it ends. It rewrites `exit` to `normal` at
