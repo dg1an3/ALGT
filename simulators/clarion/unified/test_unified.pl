@@ -2333,6 +2333,32 @@ test_mermaid_file_output :-
     check('Mermaid file output created', FileOk, true),
     ( FileOk = true -> delete_file(TmpFile) ; true ).
 
+% The exports on a graph that has nodes: it is read before stop_trace clears it
+test_exports_live_graph :-
+    start_trace,
+    exec_procedure("  MEMBER()\n  MAP\n    T(LONG),LONG\n  END\nT PROCEDURE(LONG x)\nR LONG(0)\n  CODE\n  IF x > 5\n    R = x\n  END\n  RETURN(R)\n", 'T', [8], _),
+    get_execution_graph(Graph),
+    stop_trace(_),
+    graph_to_pgm(Graph, PGM),
+    length(PGM.factors, NumFactors),
+    check('PGM has a prior for the branch', NumFactors, 1),
+    ( pgm_to_python_package(PGM, Graph, Files) -> true ; Files = [] ),
+    ( member('model_pymc.py'-Pymc, Files), sub_string(Pymc, _, _, _, "pm.Bernoulli('branch_") -> Branch = ok ; Branch = fail ),
+    check('PyMC model declares the branch', Branch, ok),
+    ( member('graph.json'-GraphJson, Files), atom_json_dict(GraphJson, G, []), G.branch_nodes = [_] -> GraphOk = ok ; GraphOk = fail ),
+    check('graph.json is JSON with one branch node', GraphOk, ok),
+    graph_to_gnn_dataset([Graph, Graph], DatasetJson),
+    ( atom_json_dict(DatasetJson, D, []), length(D.graphs, 2) -> DataOk = ok ; DataOk = fail ),
+    check('traces.json is JSON with both graphs', DataOk, ok).
+
+test_run_file_traced :-
+    tmp_file_stream(File, Out, [encoding(utf8), extension(clw)]),
+    write(Out, "  PROGRAM\nCounter LONG\n  MAP\n  END\n  CODE\n  LOOP 3 TIMES\n    Counter += 1\n  END\n"),
+    close(Out),
+    ( catch(simulator:run_file_traced(File, Trace), _, fail) -> length(Trace.events, N) ; N = failed ),
+    delete_file(File),
+    check('run_file_traced records the three assignments', N, 3).
+
 main :-
     format("=== Unified Simulator Test Suite ===~n"),
     % Parser tests (bridge)
@@ -2445,6 +2471,8 @@ main :-
     run_test(test_previous_at_start),
     % Execution tracer ML exports
     run_test(test_trace_capture),
+    run_test(test_exports_live_graph),
+    run_test(test_run_file_traced),
     run_test(test_execution_graph),
     run_test(test_graph_adjacency),
     run_test(test_graph_edge_index),

@@ -101,6 +101,8 @@
 
 :- use_module(library(assoc)).
 :- use_module(library(readutil)).
+:- use_module(library(http/json)).
+:- use_module(library(yall)).
 
 %% read_template(+FileName, -Content) is det.
 %
@@ -899,18 +901,34 @@ graph_to_numpy_json(Graph, JsonString) :-
          C = D.condition,
          V = D.value),
         BranchInfos),
-    format(string(JsonString),
-'{
-  "num_nodes": ~d,
-  "num_edges": ~d,
-  "edge_index": [~w, ~w],
-  "edge_types": ~w,
-  "node_type_ids": ~w,
-  "type_mapping": ~w,
-  "branch_nodes": ~w,
-  "metadata": ~w
-}',
-        [NumNodes, NumEdges, Srcs, Dsts, EdgeTypes, NodeTypeIds, TypeMapping, BranchInfos, Meta]).
+    dict_pairs(Mapping, _, TypeMapping),
+    json_text(_{num_nodes: NumNodes,
+                num_edges: NumEdges,
+                edge_index: [Srcs, Dsts],
+                edge_types: EdgeTypes,
+                node_type_ids: NodeTypeIds,
+                type_mapping: Mapping,
+                branch_nodes: BranchInfos,
+                metadata: Meta}, JsonString).
+
+% json_text(+Term, -String): write Term as JSON. Dicts and lists keep their
+% structure; any other compound term, such as a condition, becomes a string.
+json_text(Term, String) :-
+    json_value(Term, Json),
+    with_output_to(string(String), json_write_dict(current_output, Json)).
+
+json_value(Dict, Json) :-
+    is_dict(Dict), !,
+    dict_pairs(Dict, _, Pairs0),
+    maplist([K-V0, K-V]>>json_value(V0, V), Pairs0, Pairs),
+    dict_pairs(Json, _, Pairs).
+json_value(List, Json) :-
+    is_list(List), !,
+    maplist(json_value, List, Json).
+json_value(Term, Json) :-
+    compound(Term), !,
+    format(string(Json), "~w", [Term]).
+json_value(Value, Value).
 
 %% node_type_encoding(+Nodes, -TypeIds, -TypeMapping) is det.
 %
@@ -969,7 +987,7 @@ graph_to_pgm(Graph, PGM) :-
     % Create uniform prior factors for branches (can be updated with observations)
     findall(
         factor{vars: [VarName], table: [[true, 0.5], [false, 0.5]]},
-        member(var{name: VarName, type: branch, parents: [], domain: _}, BranchVars),
+        member(var{id: _, name: VarName, type: branch, parents: [], domain: _}, BranchVars),
         PriorFactors),
     PGM = pgm{
         variables: AllVars,
@@ -1066,7 +1084,7 @@ generate_pymc_model(Vars, _Factors, Observed, ModelCode) :-
         "\n    # Variable assignments (for conditioning)\n",
         AssignCode,
         ObsCode,
-        "\n",
+        "    pass\n\n",
         "# Sample from the model\n",
         "# with model:\n",
         "#     trace = pm.sample(2000, return_inferencedata=True)\n",
@@ -1076,7 +1094,7 @@ generate_pymc_model(Vars, _Factors, Observed, ModelCode) :-
 is_branch_var(var{type: branch, name: _, id: _, parents: _, domain: _}).
 is_assign_var(var{type: assign, name: _, id: _, parents: _, domain: _}).
 
-pymc_branch_var(var{name: Name, id: Id, parents: Parents, domain: _}, Code) :-
+pymc_branch_var(var{type: branch, name: Name, id: Id, parents: Parents, domain: _}, Code) :-
     ( Parents = []
     -> % Root branch - use Beta prior for probability
        format(string(Code),
@@ -1088,7 +1106,7 @@ pymc_branch_var(var{name: Name, id: Id, parents: Parents, domain: _}, Code) :-
            [Id, Name, Parents, Name, Name, Name, Name, Name])
     ).
 
-pymc_assign_var(var{name: Name, id: Id, parents: _, domain: _}, Code) :-
+pymc_assign_var(var{type: assign, name: Name, id: Id, parents: _, domain: _}, Code) :-
     format(string(Code),
         "    # Assignment ~d: ~w\n    # ~w = pm.Normal('~w', mu=0, sigma=10)  # Uncomment to model\n\n",
         [Id, Name, Name, Name]).
@@ -1218,14 +1236,7 @@ graph_to_gnn_dataset(Graphs, DatasetJson) :-
     % Compute global statistics
     findall(N, (member(G, Graphs), G = graph{nodes: Nodes, edges: _, metadata: _}, length(Nodes, N)), NodeCounts),
     max_list(NodeCounts, MaxNodes),
-    format(string(DatasetJson),
-'{
-  "num_graphs": ~d,
-  "max_nodes": ~d,
-  "graphs": [
-~w  ]
-}', [NumGraphs, MaxNodes, DataPointsJson]),
-    data_points_to_json(DataPoints, DataPointsJson).
+    json_text(_{num_graphs: NumGraphs, max_nodes: MaxNodes, graphs: DataPoints}, DatasetJson).
 
 graph_to_data_point(Graph, DataPoint) :-
     Graph = graph{nodes: Nodes, edges: _Edges, metadata: _},
@@ -1244,14 +1255,6 @@ graph_to_data_point(Graph, DataPoint) :-
         node_types: NodeTypeIds,
         branch_values: BranchValues
     }.
-
-data_points_to_json([], "").
-data_points_to_json([DP], Str) :- !,
-    format(string(Str), "    ~w~n", [DP]).
-data_points_to_json([DP|Rest], Result) :-
-    format(string(DPStr), "    ~w,~n", [DP]),
-    data_points_to_json(Rest, RestStr),
-    atomics_to_string([DPStr, RestStr], Result).
 
 %% generate_gnn_vae_code(-PythonCode) is det.
 %
