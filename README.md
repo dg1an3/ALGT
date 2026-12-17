@@ -54,7 +54,7 @@ The LTS is then realized as a production system:
 - Each Lazarus form becomes a **GenServer / `:gen_statem`** whose state machine is the corresponding LTS.
 - The SQL transaction log is materialized as a **PubSub / Broadway pipeline** — every committed log entry is a first-class message that any actor can subscribe to. GUI events flow on a parallel topic; the two streams interleave deterministically once both are reified as messages.
 - The C/C++ interop layer is preserved through Erlang **NIFs** or **Ports**, keeping the numerical core untouched while the orchestration moves to the BEAM.
-- Bisimilarity between the Lazarus original, the Prolog LTS, and the Elixir system is checked by replaying recorded transaction-log + GUI-event traces through all three and diffing the observable label sequences — the same trace-comparison technique already proven against compiled Clarion DLLs (Levels 1, 1b, 1c in [CLAUDE.md](CLAUDE.md)).
+- Bisimilarity between the Lazarus original, the Prolog LTS, and the Elixir system is checked by replaying recorded transaction-log + GUI-event traces through all three and diffing the observable label sequences — the same trace-comparison technique already proven against compiled Clarion DLLs (Levels 1, 1b, 1c in [AGENTS.md](AGENTS.md#execution-trace-comparison)).
 
 The Elixir host already exists in skeleton form under [experimental/mcp_servers/elixir/](experimental/mcp_servers/elixir/); the FreePascal/Lazarus MUZAQ source and the LTS extractor are the next pieces to land.
 
@@ -138,7 +138,7 @@ ALGT/
 │
 ├── algt-devenv.dsc.yaml               # DSC v3 dev-environment spec
 ├── check_devenv.sh                    # Manual env check
-├── CLAUDE.md / GEMINI.md              # AI assistant guidance
+├── AGENTS.md                          # AI assistant guidance (CLAUDE.md and GEMINI.md import it)
 └── LICENSE                            # BSD 2-Clause
 ```
 
@@ -195,7 +195,7 @@ python compare_cdb_prolog.py
 
 ## Key Concepts
 
-- **Execution-trace comparison** — Prolog interpreter output is diffed against (a) Python-wrapped DLL calls, (b) CDB hardware breakpoints on DLL exports, and (c) variable-level get/set traces from headless DLLs. Detailed in [CLAUDE.md](CLAUDE.md).
+- **Execution-trace comparison** — Prolog interpreter output is diffed against (a) Python-wrapped DLL calls, (b) CDB hardware breakpoints on DLL exports, and (c) variable-level get/set traces from headless DLLs. Detailed in [AGENTS.md](AGENTS.md#execution-trace-comparison).
 - **Pluggable storage and UI** — the Clarion simulator dispatches file I/O and UI events through Logtalk protocols (`storage_protocol.lgt`, `ui_protocol.lgt`), so the same program can run against in-memory, CSV, ODBC, or simulated-GUI backends.
 - **Scenario DSL** — `scenario_dsl.pl` describes UI test flows; `scenario_ahk.pl` compiles them to AutoHotkey scripts that drive the real compiled application.
 - **Bisimilarity as release criterion** — the modernization story (Clarion → Prolog, Lazarus → Prolog → Elixir) treats observable-trace equivalence as the proof of behavior-preserving substitution. See [docs/compositional-semantics.md](docs/compositional-semantics.md).
@@ -204,7 +204,7 @@ python compare_cdb_prolog.py
 
 ## Development
 
-See [CLAUDE.md](CLAUDE.md) for build conventions (Clarion DLL exports, MSBuild invocation, 32-bit Python interop), trace-comparison pipelines, and assistant-specific guidance.
+See [AGENTS.md](AGENTS.md) for build conventions (Clarion DLL exports, MSBuild invocation, 32-bit Python interop), trace-comparison pipelines, and assistant-specific guidance.
 
 ## License
 
