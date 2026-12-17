@@ -13,6 +13,7 @@
 :- use_module(ast_bridge).
 :- use_module(simulator_state).
 :- use_module(execution_tracer).
+:- use_module(library(http/json), [atom_json_dict/3]).
 :- use_module(scenario_dsl).
 :- use_module(storage_backend).
 :- use_module(ui_backend).
