@@ -19,6 +19,8 @@ as an FDA Medical Device Development Tool.
 | [ALGT CRUTPr (2003)]({{ site.baseurl }}/design-docs/algt-crutpr.html) | The historical provenance — the 2003 COHERENCE Dosimetrist Workspace 2.0 verification procedure that proves the methodology has 20+ years of production track record. |
 | [Compositional Semantics]({{ site.baseurl }}/design-docs/compositional-semantics.html) | The formal backbone — **bisimilarity** as the criterion for safe substitution, and why a shared SQL database is an uncontrolled communication channel. |
 
+For the reasoning behind the method, see [Theory]({{ site.baseurl }}/theory/).
+
 ## Ontologies
 
 The design docs are accompanied by OWL/Turtle ontologies under

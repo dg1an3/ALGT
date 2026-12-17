@@ -48,6 +48,7 @@ SWI-Prolog and Logtalk.
   - [Model checker]({{ site.baseurl }}/components/model-checker.html) (concurrent-interleaving verification)
   - [MCP servers]({{ site.baseurl }}/components/mcp-servers.html) (experimental: Prolog, Erlang, Elixir, Python)
   - [F# projects]({{ site.baseurl }}/components/fsharp-projects.html) and [Pascal samples]({{ site.baseurl }}/components/pascal-samples.html)
+- **[Theory]({{ site.baseurl }}/theory/)** — why predicate logic suits legacy code, and the operational semantics of the Clarion simulator.
 - **[Design documents]({{ site.baseurl }}/design-docs/)** — the regulatory narrative, historical provenance, and the formal bisimilarity backbone.
 
 ---

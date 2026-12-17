@@ -1,3 +1,11 @@
+---
+title: Programming with Occam's Razor
+layout: default
+parent: Theory
+nav_order: 1
+permalink: /theory/occams-razor.html
+---
+
 # Programming with Occam's Razor
 
 *How predicate logic compresses legacy semantics into a form that reasoning systems can actually hold in mind*
