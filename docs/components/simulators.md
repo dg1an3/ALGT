@@ -78,6 +78,11 @@ against in-memory, CSV, ODBC, or simulated-GUI backends without changing the
 program under test. This is what makes both fast unit tests and
 faithful trace comparison possible from one codebase.
 
+### Semantics
+
+[Semantics of the Clarion Simulator]({{ site.baseurl }}/theory/clarion-semantics.html)
+writes out the engine's rules as structural operational semantics.
+
 ### Scenario DSL
 
 `scenario_dsl.pl` describes UI test flows declaratively; `scenario_ahk.pl`

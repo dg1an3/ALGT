@@ -69,6 +69,7 @@ ALGT/
 │   ├── FDA_MDDT_Proposal.md           # Full MDDT qualification proposal
 │   ├── ALGT_CRUTPr.md                 # 2003 COHERENCE CRUTPr (provenance)
 │   ├── compositional-semantics.md     # Bisimilarity & independent release
+│   ├── theory/                        # Why predicate logic; simulator semantics
 │   └── ontology/                      # Clinical & DICOM OWL/TTL ontologies
 │
 ├── algt_tests/                        # CRUTPr-descended algorithm verification
