@@ -35,6 +35,7 @@ check(Label, Got, Expected) :-
 :- include(test_fidelity).
 :- include(test_parse_coverage).
 :- include(test_form_gaps).
+:- include(test_ado).
 :- include(test_examples).
 
 %------------------------------------------------------------
@@ -2544,6 +2545,7 @@ main :-
     % Language semantics
     run_test(test_fidelity),
     run_test(test_form_gaps),
+    run_test(test_ado),
     run_test(test_strpos),
     run_test(test_fidelity_calls),
     run_test(test_parse_coverage),

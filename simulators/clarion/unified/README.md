@@ -73,6 +73,7 @@ and read AGENTS.md in that directory. The Prolog source there is the reference.
 | `clarion_types.pl` | Value conversion and comparison for declared types |
 | `clarion_arrays.pl` | Arrays (DIM) |
 | `clarion_dates.pl` | Standard dates and times |
+| `clarion_ado.pl` | Stand-in for an ADO command class: read-only ODBC queries, in-memory writes, `native_method/6` methods (`ado_register_class/1`) |
 | `clarion_overlay.pl` | Variables laid over the bytes of a STRING (OVER) |
 
 ### Storage Backends
