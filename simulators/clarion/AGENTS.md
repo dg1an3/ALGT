@@ -40,6 +40,7 @@ storage_dispatcher.lgt ← Logtalk dispatcher (routes by DRIVER)
 clarion_types.pl      ← Declared-type conversion (padding, wrap-around, DECIMAL places), comparison, byte sizes
 clarion_overlay.pl    ← Arrays and DIM'd GROUPs laid OVER a STRING's bytes: layout, byte encoding
 clarion_dates.pl      ← Clarion standard dates/times and database column conversion
+clarion_ado.pl        ← Stand-in for an ADO command class (COM ADO) via native_method/6: read-only ODBC queries mapped into groups/queues, writes kept in memory; test_ado.pl
 ui_protocol.lgt       ← Logtalk protocol (interface) for UI backends
 ui_simulation.lgt     ← Logtalk headless UI backend for testing
 ui_dispatcher.lgt     ← Logtalk UI dispatcher (routes by backend type)
