@@ -379,3 +379,8 @@ Tests: `test_form_gaps.pl`.
 - **Field equates:** a local WINDOW, or a global one the control grammar cannot read, is still skipped, but the equates of its `USE(?Name)` and `USE(Variable)` attributes are declared (`use_equate/1`), numbered in order. Without them every `?Name` was 0 and no event could be told apart. The numbers are not the compiler's: controls without `USE` are not counted.
 - **A window label is a value** (`window(Name)`), so it can be passed to a `WINDOW` parameter.
 - **Case:** a variable, equate or `?equate` not found as written is looked up ignoring case (`COLOR:BTNFACE` for `Color:BTNFACE`).
+
+### Indexed control properties
+Tests: `test_form_gaps.pl`.
+- `Target{PROP:x, i}`, `PROPLIST:x`, `PROPSTYLE:x` and sums (`PROPLIST:Width + PROPLIST:Group`) are kept as state, one value for each target, set of names and set of indexes. A read of one never assigned gives 0: the `FORMAT()` of a LIST is not read, and setting a group's width does not change its columns.
+- **Known difference:** `PROPLIST:Width + PROPLIST:Group` is stored like any other property, but compiled Clarion 11.1 does not read back the value assigned (a 170-wide LIST with one group gave 170 for every non-zero value). Do not rely on a group width read.

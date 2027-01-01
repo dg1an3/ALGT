@@ -340,7 +340,8 @@ test_example_radarlib :-
         call('RLParamOfControl(range entry)', 'RLParamOfControl', [4], 2),
         call('RLParamOfControl(gain entry)', 'RLParamOfControl', [6], 3),
         call('RLParamOfControl(a prompt)', 'RLParamOfControl', [1], 0),
-        call('RLTitleForm(7)', 'RLTitleForm', [7], 11)
+        call('RLTitleForm(7)', 'RLTitleForm', [7], 11),
+        call('RLEchoColumn(2,45)', 'RLEchoColumn', [2, 45], 4508)
     ], _).
 
 %------------------------------------------------------------
@@ -356,7 +357,9 @@ test_example_offsetlib :-
         call('OLFieldOfControl(SI entry)', 'OLFieldOfControl', [4], 3),
         call('OLFieldOfControl(LR entry)', 'OLFieldOfControl', [6], 5),
         call('OLFieldOfControl(a prompt)', 'OLFieldOfControl', [1], 0),
-        call('OLTitleForm(12)', 'OLTitleForm', [12], 11)
+        call('OLTitleForm(12)', 'OLTitleForm', [12], 11),
+        call('OLShiftColumns(1,55)', 'OLShiftColumns', [1, 55], 1055020),
+        call('OLShiftColumns(2,35)', 'OLShiftColumns', [2, 35], 1020035)
     ], _).
 
 %------------------------------------------------------------

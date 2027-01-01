@@ -19,9 +19,14 @@ def main():
         ("OLFieldOfControl", 1, 0),   # a prompt
         ("OLTitleForm", 12, 11),      # 'Shift 12 mm'
     ]
+    checks += [
+        ("OLShiftColumns", (1, 55), 1055020),   # column 1 set, column 2 as before
+        ("OLShiftColumns", (2, 35), 1020035),
+    ]
     failed = 0
     for name, arg, want in checks:
-        got = getattr(lib, name)(arg)
+        args = arg if isinstance(arg, tuple) else (arg,)
+        got = getattr(lib, name)(*args)
         ok = got == want
         failed += not ok
         print(f"  [{'PASS' if ok else 'FAIL'}] {name}({arg}) = {got}, expected {want}")

@@ -98,6 +98,7 @@ FEATURES = [
     ('By-reference *type parameter', r'[(,]\s*\*\s*(LONG|REAL|STRING|SHORT|BYTE|CSTRING|GROUP|QUEUE|\?)', (), {}),
     ('*FILE parameter', r'\*\s*FILE\b', (), {}),
     ('Optional <parameter> with OMITTED', r'\bOMITTED\s*\(', ('OMITTED',), {}),
+    ('Indexed control property', r'\{\s*PROP(LIST|STYLE)?\s*:[^}\n]*,', (), {}),
     ('WINDOW parameter', r'[(,]\s*WINDOW\s+\w', (), {}),
     # --- Types ---
     ('REAL', r'\bREAL\b', (), {}),
