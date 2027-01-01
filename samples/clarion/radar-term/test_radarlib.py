@@ -300,6 +300,8 @@ def main():
         check(f"control {control} edits parameter {want}", lib.RLParamOfControl(control) == want)
     check("RLTitleForm(7) titles 'Scan tilt 7'", lib.RLTitleForm(7) == 11)
 
+    check("RLEchoColumn(2, 45): width 45, header 'Column 2'", lib.RLEchoColumn(2, 45) == 4508)
+
     # --- Close ---
     print("Test: Close")
     ret = lib.RLClose()

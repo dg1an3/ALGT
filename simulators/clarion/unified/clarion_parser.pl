@@ -1910,8 +1910,28 @@ expr_or_omit(omitted) --> [].  % empty — followed by , or )
 
 %% --- Property references (PROP:Name) ---
 
-prop_ref(Prop) -->
-    kw("PROP"), ws, ":", ws, word(Prop).
+% A property reference: PROP:Name, PROPLIST:Name or PROPSTYLE:Name, or a sum of
+% them (PROPLIST:Width + PROPLIST:Group), with optional indexes (column, style).
+prop_ref(Ref) -->
+    prop_name(First), prop_sum(Rest), prop_indexes(Indexes),
+    { prop_term([First|Rest], Indexes, Ref) }.
+
+prop_name(Name) --> kw("PROP"), ws, ":", ws, word(Name), !.
+prop_name(Name) --> kw("PROPLIST"), ws, ":", ws, word(W), !, { atom_concat('PROPLIST:', W, Name) }.
+prop_name(Name) --> kw("PROPSTYLE"), ws, ":", ws, word(W), { atom_concat('PROPSTYLE:', W, Name) }.
+
+prop_sum([Name|Names]) --> ws, "+", ws, prop_name(Name), !, prop_sum(Names).
+prop_sum([]) --> [].
+
+prop_indexes(Indexes) --> ws, ",", ws, !, expr_list(Indexes).
+prop_indexes([]) --> [].
+
+% A lone name stays an atom. Addition does not depend on order, so a sum's
+% names are sorted.
+prop_term([Name], [], Name) :- !.
+prop_term(Names, Indexes, indexed(Name, Indexes)) :-
+    maplist(upcase_atom, Names, Upper), msort(Upper, Sorted),
+    atomic_list_concat(Sorted, '+', Name).
 
 %% --- Structure terminator: END or . ---
 

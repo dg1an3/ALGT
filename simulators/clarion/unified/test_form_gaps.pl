@@ -279,3 +279,14 @@ gap('global window passed to a WINDOW parameter', "W WINDOW('w'),AT(0,0,10,10)\n
     "  RETURN(P(W))\n", "P PROCEDURE(WINDOW w)\n  CODE\n  RETURN(8)\n", 8).
 gap('a constant is found whatever its case', "Color:Made EQUATE(15)\n", "", "",
     "  RETURN(COLOR:MADE)\n", "", 15).
+
+% Indexed control properties: a column, a style number, and a sum of property
+% names. Each index has its own value.
+gap_list("W WINDOW('w'),AT(0,0,100,100)\n LIST,AT(0,0,90,90),USE(?L),FORMAT('40L|20R|'),FROM('a')\n END\n").
+
+gap('PROPLIST by column', "", "", W, "  ?L{PROPLIST:Width, 1} = 40\n  ?L{PROPLIST:Width, 2} = 25\n  RETURN(?L{PROPLIST:Width, 1} * 100 + ?L{PROPLIST:Width, 2})\n", "", 4025) :- gap_list(W).
+gap('property index is an expression', "", "", L, "  N = 2\n  ?l{proplist:width, N + 1} = 7\n  RETURN(?L{PROPLIST:Width, 3})\n", "", 7) :-
+    gap_list(W), string_concat("N LONG\n", W, L).
+gap('PROPSTYLE by style number', "", "", W, "  ?L{PROPSTYLE:TextColor, 2} = 255\n  RETURN(?L{PROPSTYLE:TextColor, 2} + ?L{PROPSTYLE:TextColor, 1})\n", "", 255) :- gap_list(W).
+gap('a sum of property names, in either order', "", "", W, "  ?L{PROPLIST:Width + PROPLIST:Group, 1} = 60\n  ?L{PROPLIST:Width, 1} = 5\n  RETURN(?L{PROPLIST:Group + PROPLIST:Width, 1})\n", "", 60) :- gap_list(W).
+gap('a PROPLIST read with no index, in a condition', "", "", W, "  ?L{PROPList:MouseDownZone} = 2\n  IF ?L{PROPLIST:MouseDownZone} = 2 THEN RETURN(1).\n  RETURN(0)\n", "", 1) :- gap_list(W).

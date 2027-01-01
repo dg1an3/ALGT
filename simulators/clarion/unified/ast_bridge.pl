@@ -513,8 +513,9 @@ bridge_stmt(return(Expr), return(BExpr)) :- !,
 bridge_stmt(return, return) :- !.
 
 % Control/window property assignment: Target{PROP:Name} = Expr, kept as state
-bridge_stmt(prop_assign(Target, Prop, Expr), call('PROPSET__', [string(T), string(Prop), BExpr])) :- !,
+bridge_stmt(prop_assign(Target, Prop, Expr), call('PROPSET__', [string(T), string(Name), BExpr|Indexes])) :- !,
     prop_target_name(Target, T),
+    bridge_prop(Prop, Name, Indexes),
     bridge_expr(Expr, BExpr).
 
 % SELF assignment
@@ -709,8 +710,12 @@ bridge_expr(binop(Op, A, B), binop(Op, A, B)) :- !.
 bridge_expr(control_ref(N), control_ref(N)) :- !.
 
 % Control/window property read: Target{PROP:Name}
-bridge_expr(prop_access(Target, Prop), call('PROPGET__', [string(T), string(Prop)])) :- !,
-    prop_target_name(Target, T).
+bridge_expr(prop_access(Target, Prop), call('PROPGET__', [string(T), string(Name)|Indexes])) :- !,
+    prop_target_name(Target, T),
+    bridge_prop(Prop, Name, Indexes).
+
+bridge_prop(indexed(Name, Indexes0), Name, Indexes) :- !, bridge_exprs(Indexes0, Indexes).
+bridge_prop(Name, Name, []).
 
 prop_target_name(equate(Name), Name) :- !.
 prop_target_name(Name, Name).    % a window label, or 0 for the current window

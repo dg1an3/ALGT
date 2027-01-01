@@ -132,6 +132,7 @@ StormQ    QUEUE(StormType),PRE(SQ)
 
   MAP
     RLParamOfControl(LONG pControl),LONG,C,NAME('RLParamOfControl'),EXPORT
+    RLEchoColumn(LONG pColumn, LONG pWidth),LONG,C,NAME('RLEchoColumn'),EXPORT
     RLTitleForm(LONG pTilt),LONG,C,NAME('RLTitleForm'),EXPORT
     TitleLength(WINDOW pForm, LONG pTilt),LONG
     MODULE('kernel32')
@@ -640,3 +641,18 @@ TitleLength PROCEDURE(WINDOW pForm, LONG pTilt)
   CODE
   pForm{PROP:Text} = 'Scan tilt ' & pTilt
   RETURN LEN(CLIP(pForm{PROP:Text}))
+
+! Heads and sizes one column of the echo list, then reads both back:
+! width * 100 + header length.
+RLEchoColumn PROCEDURE(LONG pColumn, LONG pWidth)
+EchoList     WINDOW('Echoes'),AT(,,180,80)
+               LIST,AT(5,5,170,70),USE(?Echoes),FORMAT('30L|30L|'),FROM('Sector|Peak')
+             END
+Result       LONG
+  CODE
+  OPEN(EchoList)
+  ?Echoes{PROPLIST:Header, pColumn} = 'Column ' & pColumn
+  ?Echoes{PROPLIST:Width, pColumn} = pWidth
+  Result = ?Echoes{PROPLIST:Width, pColumn} * 100 + LEN(CLIP(?Echoes{PROPLIST:Header, pColumn}))
+  CLOSE(EchoList)
+  RETURN Result

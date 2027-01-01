@@ -2,6 +2,7 @@
 
   MAP
     OLFieldOfControl(LONG pControl),LONG,C,NAME('OLFieldOfControl'),EXPORT
+    OLShiftColumns(LONG pColumn, LONG pWidth),LONG,C,NAME('OLShiftColumns'),EXPORT
     OLTitleForm(LONG pShiftMm),LONG,C,NAME('OLTitleForm'),EXPORT
     TitleLength(WINDOW pForm, LONG pShiftMm),LONG
     OLInit(),LONG,C,NAME('OLInit'),EXPORT
@@ -185,3 +186,21 @@ TitleLength PROCEDURE(WINDOW pForm, LONG pShiftMm)
   CODE
   pForm{PROP:Text} = 'Shift ' & pShiftMm & ' mm'
   RETURN LEN(CLIP(pForm{PROP:Text}))
+
+! Sets one column of the shift list, and the red text of style 2, then reads
+! both columns back: width 1 * 1000 + width 2, + 1000000 if the style holds.
+OLShiftColumns PROCEDURE(LONG pColumn, LONG pWidth)
+ShiftList    WINDOW('Shifts'),AT(,,180,80)
+               LIST,AT(5,5,170,70),USE(?Shifts),FORMAT('40L|40R|'),FROM('AP|SI')
+             END
+Result       LONG
+  CODE
+  OPEN(ShiftList)
+  ?Shifts{PROPLIST:Width, 1} = 20
+  ?Shifts{PROPLIST:Width, 2} = 20
+  ?Shifts{PROPLIST:Width, pColumn} = pWidth
+  ?Shifts{PROPSTYLE:TextColor, 2} = 255
+  Result = ?Shifts{PROPLIST:Width, 1} * 1000 + ?Shifts{PROPLIST:Width, 2}
+  IF ?Shifts{PROPSTYLE:TextColor, 2} = 255 THEN Result += 1000000.
+  CLOSE(ShiftList)
+  RETURN Result
