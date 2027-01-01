@@ -456,8 +456,10 @@ bridge_locals([group(Name, Prefix0, Fields)|Rest], Decls) :- !,
 bridge_locals([ref_var(Name, Type)|Rest],
               [local_var(Name, reference(Type), init(null))|BRest]) :- !,
     bridge_locals(Rest, BRest).
-% Local WINDOW (title only; body skipped by the parser): nothing to initialise
-bridge_locals([window(_, _)|Rest], BRest) :- !,
+% Local WINDOW: its label and field equates
+bridge_locals([window(Name, Title)|Rest], [window(Name, Title, [])|BRest]) :- !,
+    bridge_locals(Rest, BRest).
+bridge_locals([window(Name, Title, _, Controls)|Rest], [window(Name, Title, Controls)|BRest]) :- !,
     bridge_locals(Rest, BRest).
 bridge_locals([local(Name, Type, Init0)|Rest],
               [local_var(Name, TypeAtom, init(Init))|BRest]) :-

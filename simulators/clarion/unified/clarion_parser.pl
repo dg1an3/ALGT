@@ -598,11 +598,11 @@ top_decl_item(window(Name, Title, Attrs, Controls)) -->
     { atom_codes(Title, TCs) }.
 
 % WINDOW declaration — fallback: parse title then skip body (handles nested GROUP/SHEET/TAB ENDs)
-top_decl_item(window(Name, Title)) -->
+top_decl_item(Window) -->
     callable_name(Name), ws, window_kw, ws, !,
     "(", ws, "'", qchars(TCs), "'", ws, ")",
-    skip_window_body(1),
-    { atom_codes(Title, TCs) }.
+    skipped_window_equates(Equates),
+    { atom_codes(Title, TCs), skipped_window(Name, Title, Equates, Window) }.
 
 % Array declaration: Name TYPE,DIM(n)
 top_decl_item(Array) -->
@@ -764,6 +764,30 @@ class_method_attr(virtual) --> kw("VIRTUAL").
 %  Depth starts at 1 (the WINDOW itself). GROUP/SHEET/TAB increase depth, END decreases.
 %  A dot-terminator closes current nesting level.
 %  Quoted strings are skipped to avoid false keyword matches.
+
+% A skipped window still declares its field equates: they are what ACCEPTED()
+% and FIELD() are compared with.
+skipped_window_equates(Equates, In, Out) :-
+    skip_window_body(1, In, Out),
+    length(In, InLength), length(Out, OutLength),
+    Length is InLength - OutLength,
+    length(Body, Length), append(Body, _, In),
+    use_equates(Body, Equates).
+
+% The field equates of the USE() attributes, in order, outside strings and
+% comments: USE(?Name), and USE(Variable), which declares ?Variable.
+use_equates(Codes, Equates) :-
+    string_codes(Text0, Codes),
+    re_replace("'[^'\n]*'|![^\n]*"/g, "", Text0, Code),
+    re_foldl([Match, Names0, [Name|Names0]]>>(get_dict(1, Match, Text), atom_string(Name, Text)),
+             "\\bUSE\\s*\\(\\s*\\??([A-Za-z_][A-Za-z0-9_:]*)"/i,
+             Code, [], Reversed, []),
+    reverse(Reversed, All),
+    list_to_set(All, Equates).
+
+skipped_window(Name, Title, [], window(Name, Title)) :- !.
+skipped_window(Name, Title, Equates, window(Name, Title, [], Controls)) :-
+    findall(use_equate(E), member(E, Equates), Controls).
 
 % skip_window_body: Implemented in Prolog (not DCG) for efficiency.
 %  Reads the code list, processes line by line, and adjusts nesting depth.
@@ -1324,11 +1348,11 @@ local_var(Queue) -->
 
 % Local WINDOW declaration — parse title then skip body
 % Use callable_name instead of ident because the variable name may match the WINDOW keyword
-local_var(window(Name, Title)) -->
+local_var(Window) -->
     callable_name(Name), ws, kw("WINDOW"), ws, !,
     "(", ws, "'", qchars(TCs), "'", ws, ")",
-    skip_window_body(1),
-    { atom_codes(Title, TCs) }.
+    skipped_window_equates(Equates),
+    { atom_codes(Title, TCs), skipped_window(Name, Title, Equates, Window) }.
 
 % Name GROUP(TypeName).  - a group with the fields of a GROUP,TYPE declaration and nothing
 % of its own. Treated as LIKE(TypeName), which the simulator already resolves.

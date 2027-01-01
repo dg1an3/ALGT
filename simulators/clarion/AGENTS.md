@@ -373,3 +373,9 @@ exec_program(Source, Events, Result).
 cd simulators/clarion/unified
 swipl -l test_unified.pl -g main -t halt
 ```
+
+### Windows with unparsed bodies, and names that differ in case
+Tests: `test_form_gaps.pl`.
+- **Field equates:** a local WINDOW, or a global one the control grammar cannot read, is still skipped, but the equates of its `USE(?Name)` and `USE(Variable)` attributes are declared (`use_equate/1`), numbered in order. Without them every `?Name` was 0 and no event could be told apart. The numbers are not the compiler's: controls without `USE` are not counted.
+- **A window label is a value** (`window(Name)`), so it can be passed to a `WINDOW` parameter.
+- **Case:** a variable, equate or `?equate` not found as written is looked up ignoring case (`COLOR:BTNFACE` for `Color:BTNFACE`).

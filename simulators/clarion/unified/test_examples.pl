@@ -335,7 +335,28 @@ test_example_radarlib :-
         call('RLStormSector(2) tie, lower sector', 'RLStormSector', [2], 2),
         call('RLStormSector(3)', 'RLStormSector', [3], 3),
         call('RLStormSector(4) none', 'RLStormSector', [4], 0),
-        call('RLClose()', 'RLClose', [], 0)
+        call('RLClose()', 'RLClose', [], 0),
+        call('RLParamOfControl(tilt entry)', 'RLParamOfControl', [2], 1),
+        call('RLParamOfControl(range entry)', 'RLParamOfControl', [4], 2),
+        call('RLParamOfControl(gain entry)', 'RLParamOfControl', [6], 3),
+        call('RLParamOfControl(a prompt)', 'RLParamOfControl', [1], 0),
+        call('RLTitleForm(7)', 'RLTitleForm', [7], 11)
+    ], _).
+
+%------------------------------------------------------------
+% Treatment offset: OffsetLib (samples/clarion/treatment-offset)
+% Features: local WINDOW field equates, WINDOW parameter.
+%------------------------------------------------------------
+
+test_example_offsetlib :-
+    format("~nExample tests (medical OffsetLib):~n"),
+    ex_session('treatment-offset/OffsetLib.clw', S0),
+    ex_run(S0, [
+        call('OLFieldOfControl(AP entry)', 'OLFieldOfControl', [2], 1),
+        call('OLFieldOfControl(SI entry)', 'OLFieldOfControl', [4], 3),
+        call('OLFieldOfControl(LR entry)', 'OLFieldOfControl', [6], 5),
+        call('OLFieldOfControl(a prompt)', 'OLFieldOfControl', [1], 0),
+        call('OLTitleForm(12)', 'OLTitleForm', [12], 11)
     ], _).
 
 %------------------------------------------------------------

@@ -178,8 +178,8 @@ init_globals([instance_global(Name, ClassName)|Rest], StateIn, StateOut) :-
     create_instance(ClassName, StateIn, Instance),
     set_var(Name, Instance, StateIn, State1),
     init_globals(Rest, State1, StateOut).
-init_globals([window(_Name, _Title, _Attrs, Controls)|Rest], StateIn, StateOut) :-
-    assign_equates(Controls, 1, StateIn, State1),
+init_globals([window(Name, _Title, _Attrs, Controls)|Rest], StateIn, StateOut) :-
+    declare_window(Name, Controls, StateIn, State1),
     init_globals(Rest, State1, StateOut).
 init_globals([_|Rest], StateIn, StateOut) :-
     init_globals(Rest, StateIn, StateOut).
@@ -187,6 +187,11 @@ init_globals([_|Rest], StateIn, StateOut) :-
 %------------------------------------------------------------
 % Equate Assignment (WINDOW controls -> equate numbers)
 %------------------------------------------------------------
+
+% The label is a value, so a window can be passed to a WINDOW parameter.
+declare_window(Name, Controls, StateIn, StateOut) :-
+    set_var(Name, window(Name), StateIn, State1),
+    assign_equates(Controls, 1, State1, StateOut).
 
 assign_equates([], _, State, State).
 assign_equates([Control|Cs], N, StateIn, StateOut) :-
@@ -197,6 +202,7 @@ assign_equates([Control|Cs], N, StateIn, StateOut) :-
     ;   assign_equates(Cs, N, StateIn, StateOut)
     ).
 
+control_equate_name(use_equate(Name), Name).
 control_equate_name(button(_, _, equate(Name)), Name).
 control_equate_name(entry(_, _, equate(Name)), Name).
 control_equate_name(list_ctl(_, equate(Name), _, _), Name).
@@ -1393,8 +1399,9 @@ init_locals([local_var(Name, Type, SizeSpec)|Rest], StateIn, StateOut) :-
 init_locals([local_decl(Decl)|Rest], StateIn, StateOut) :- !,
     init_globals([Decl], StateIn, State1),
     init_locals(Rest, State1, StateOut).
-init_locals([window(_, _, _)|Rest], StateIn, StateOut) :-
-    init_locals(Rest, StateIn, StateOut).
+init_locals([window(Name, _Title, Controls)|Rest], StateIn, StateOut) :-
+    declare_window(Name, Controls, StateIn, State1),
+    init_locals(Rest, State1, StateOut).
 
 %------------------------------------------------------------
 % Method Call Execution

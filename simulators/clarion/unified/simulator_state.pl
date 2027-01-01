@@ -173,9 +173,21 @@ get_var(Name, State, Value) :-
 % Implicit EQUATES.CLW constants, used only when no variable of that name exists
 get_var(Name, _, Value) :-
     atom(Name), upcase_atom(Name, U), implicit_equate(U, Value), !.
+% Names are case-insensitive: Color:BTNFACE is COLOR:BTNFACE, and so for ?equates.
+% Tried last, so an exact match never pays for the scan.
+get_var(Name, State, Value) :-
+    get_vars(State, Vars), same_name(Name, Vars, Value), !.
 get_var(Name, _, _) :-
     format(user_error, "Error: Undefined variable '~w'~n", [Name]),
     fail.
+
+% same_name(+Name, +Vars, -Value): the first variable spelled like Name, ignoring case
+same_name(equate(Name), Vars, Value) :- !,
+    upcase_atom(Name, U),
+    member(var(equate(Other), Value), Vars), upcase_atom(Other, U).
+same_name(Name, Vars, Value) :-
+    atom(Name), upcase_atom(Name, U),
+    member(var(Other, Value), Vars), atom(Other), upcase_atom(Other, U).
 
 % Set variable value in state
 % Handles both regular variables and prefixed file fields (Prefix:Field)
