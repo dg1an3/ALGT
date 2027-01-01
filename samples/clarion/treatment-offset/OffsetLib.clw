@@ -1,8 +1,23 @@
   MEMBER()
 
+! Declaration forms that shared include files use
+Shift:Half       EQUATE(.5)                     ! no digit before the point
+Shift:Tag        EQUATE('AP' & 'SI')          ! a joined string constant
+Axis          ITEMIZE(1),PRE
+AP              EQUATE
+SI              EQUATE
+Again           EQUATE(Axis:AP)           ! names an earlier entry
+              END
+Shift:Id_T       EQUATE(LONG)
+Shift:Count_T    EQUATE(Shift:Id_T)              ! a type EQUATE of a type EQUATE
+Shift:Type       GROUP,TYPE
+Value           LONG
+              END
+
   MAP
     OLFieldOfControl(LONG pControl),LONG,C,NAME('OLFieldOfControl'),EXPORT
     OLShiftColumns(LONG pColumn, LONG pWidth),LONG,C,NAME('OLShiftColumns'),EXPORT
+    OLShiftRecord(LONG pValue),LONG,C,NAME('OLShiftRecord'),EXPORT
     OLTitleForm(LONG pShiftMm),LONG,C,NAME('OLTitleForm'),EXPORT
     TitleLength(WINDOW pForm, LONG pShiftMm),LONG
     OLInit(),LONG,C,NAME('OLInit'),EXPORT
@@ -203,4 +218,35 @@ Result       LONG
   Result = ?Shifts{PROPLIST:Width, 1} * 1000 + ?Shifts{PROPLIST:Width, 2}
   IF ?Shifts{PROPSTYLE:TextColor, 2} = 255 THEN Result += 1000000.
   CLOSE(ShiftList)
+  RETURN Result
+
+! Keeps pValue in a queue and returns, as digits: the value * 10000,
+! a sum of ITEMIZE entries * 1000, the joined string's length * 100,
+! half of it * 10, and 1 for a new reference field being NULL.
+OLShiftRecord PROCEDURE(LONG pValue)
+Wrapped      USHORT
+Count        Shift:Count_T
+Half         REAL
+Result       LONG
+Held         GROUP,PRE(HL)
+               GROUP(Shift:Type).
+             END
+Kept         QUEUE(),PRE(KP)
+               LIKE(Shift:Type)
+Source         &LONG
+             END
+  CODE
+  FREE(Kept)
+  Wrapped = 65536 + pValue                 ! wraps at 16 bits
+  CLEAR(Kept)
+  KP:Value = Wrapped
+  ADD(Kept)
+  CLEAR(Kept)
+  GET(Kept, 1)
+  HL:Value = Axis:Again + Axis:SI
+  Count = LEN(Shift:Tag)
+  Half = Shift:Half * Count
+  Result = KP:Value * 10000 + HL:Value * 1000 + Count * 100 + Half * 10
+  IF KP:Source &= NULL THEN Result += 1.
+  FREE(Kept)
   RETURN Result

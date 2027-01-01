@@ -8,3 +8,4 @@ EXPORTS
   OLFieldOfControl
   OLTitleForm
   OLShiftColumns
+  OLShiftRecord

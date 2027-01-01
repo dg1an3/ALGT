@@ -290,3 +290,22 @@ gap('property index is an expression', "", "", L, "  N = 2\n  ?l{proplist:width,
 gap('PROPSTYLE by style number', "", "", W, "  ?L{PROPSTYLE:TextColor, 2} = 255\n  RETURN(?L{PROPSTYLE:TextColor, 2} + ?L{PROPSTYLE:TextColor, 1})\n", "", 255) :- gap_list(W).
 gap('a sum of property names, in either order', "", "", W, "  ?L{PROPLIST:Width + PROPLIST:Group, 1} = 60\n  ?L{PROPLIST:Width, 1} = 5\n  RETURN(?L{PROPLIST:Group + PROPLIST:Width, 1})\n", "", 60) :- gap_list(W).
 gap('a PROPLIST read with no index, in a condition', "", "", W, "  ?L{PROPList:MouseDownZone} = 2\n  IF ?L{PROPLIST:MouseDownZone} = 2 THEN RETURN(1).\n  RETURN(0)\n", "", 1) :- gap_list(W).
+
+% Declaration forms used by shared include files
+gap('QUEUE() with empty parentheses', "Q QUEUE(),TYPE\nA LONG\n END\n", "", "R QUEUE(Q),PRE(R)\n END\n",
+    "  R:A = 4\n  ADD(R)\n  RETURN(RECORDS(R) * 10 + R:A)\n", "", 14).
+gap('LIKE with no label brings in the type\'s fields', "G GROUP,TYPE\nA LONG\nB LONG\n END\n", "", "Q QUEUE,PRE(Q)\n LIKE(G)\nC LONG\n END\n",
+    "  Q:A = 1\n  Q:B = 2\n  Q:C = 3\n  ADD(Q)\n  CLEAR(Q)\n  GET(Q, 1)\n  RETURN(Q:A * 100 + Q:B * 10 + Q:C)\n", "", 123).
+gap('a decimal with no leading zero', "K EQUATE(.25)\n", "", "X REAL\n", "  X = K + .5\n  RETURN(X * 100)\n", "", 75).
+gap('GROUP(Type) with no label brings in the type\'s fields', "G GROUP,TYPE\nA LONG\n END\n", "", "H GROUP,PRE(H)\n GROUP(G).\nB LONG\n END\n",
+    "  H:A = 5\n  H:B = 6\n  RETURN(H:A * 10 + H:B)\n", "", 56).
+gap('a reference field in a QUEUE is NULL until assigned', "", "", "N LONG\nQ QUEUE,PRE(Q)\nR &LONG\nK LONG\n END\n",
+    "  N = 0\n  IF Q:R &= NULL THEN N += 1.\n  Q:R &= N\n  IF ~(Q:R &= NULL) THEN N += 10.\n  CLEAR(Q)\n  IF Q:R &= NULL THEN N += 100.\n  RETURN(N)\n", "", 111).
+gap('a string EQUATE joined from literals', "S EQUATE('ab' & 'cd')\n", "", "",
+    "  RETURN(LEN(S))\n", "", 4).
+gap('ITEMIZE entries that name earlier equates', "Bar ITEMIZE(10),PRE\nFirst EQUATE\nSame EQUATE(Bar:First)\nNext EQUATE\n END\n ITEMIZE,PRE(T)\nA EQUATE(BAR:Next)\nB EQUATE\n END\n", "", "",
+    "  RETURN(Bar:First * 1000000 + Bar:Same * 10000 + Bar:Next * 100 + T:B)\n", "", 10101112).
+gap('USHORT wraps at 16 bits', "", "", "U USHORT\nG GROUP,PRE(G)\nV USHORT\n END\n",
+    "  U = 65537\n  G:V = -1\n  RETURN(U * 100000 + G:V)\n", "", 165535).
+gap('a type EQUATE of a type EQUATE', "HANDLE EQUATE(LONG)\nHWND EQUATE(HANDLE)\nHDLG EQUATE(HWND)\n", "", "G GROUP,PRE(G)\nH HDLG\n END\n",
+    "  G:H = 7\n  RETURN(G:H)\n", "", 7).

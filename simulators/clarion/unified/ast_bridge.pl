@@ -230,6 +230,7 @@ is_text_type(pstring(_)).
 bridge_type_name(long, 'LONG').
 bridge_type_name(ulong, 'ULONG').
 bridge_type_name(short, 'SHORT').
+bridge_type_name(ushort, 'USHORT').
 bridge_type_name(byte, 'BYTE').
 bridge_type_name(real, 'REAL').
 bridge_type_name(sreal, 'SREAL').
@@ -248,6 +249,7 @@ bridge_type_name(pstring(N), 'PSTRING') :- number(N).
 bridge_type_name(bytes(N), 'BYTES') :- number(N).   % hidden storage of an array field
 bridge_type_name(string, 'STRING').
 bridge_type_name(string(N), 'STRING') :- number(N).
+bridge_type_name(reference(_), 'REFERENCE') :- !.
 bridge_type_name(ref(T), TypeAtom) :- !, bridge_type_name(T, TypeAtom).
 bridge_type_name(key, 'KEY') :- !.
 bridge_type_name(group, 'GROUP') :- !.

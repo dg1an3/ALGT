@@ -302,6 +302,8 @@ def main():
 
     check("RLEchoColumn(2, 45): width 45, header 'Column 2'", lib.RLEchoColumn(2, 45) == 4508)
 
+    check("RLScanRecord(7) = 73421", lib.RLScanRecord(7) == 73421)
+
     # --- Close ---
     print("Test: Close")
     ret = lib.RLClose()
