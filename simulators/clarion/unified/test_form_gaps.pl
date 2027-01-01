@@ -266,3 +266,16 @@ gap('Overlay larger than its STRING is an error',
 gap('Overlay: REAL, SREAL, STRING, DECIMAL and LONG fields',
     G, "", "",
     "  LG:E[2].R = 2.5\n  LG:E[2].S = -0.75\n  LG:E[2].Tx = 'abcd'\n  LG:E[2].D = -3.25\n  LG:E[2].L = -70000\n  LG:E[1].L = 9\n  IF LG:E[2].Tx <> 'abc' THEN RETURN(-1).\n  RETURN(LG:E[2].R * 1000 + LG:E[2].S * 100 + LG:E[2].D * 10 + LG:E[2].L + LG:E[1].L)\n", "", -67599) :- gap_mixed(G).
+
+% A local WINDOW's body is skipped by the parser, but its label and field
+% equates are still declared.
+gap('local window: field equates', "", "", "W WINDOW('w'),AT(0,0,10,10)\n BUTTON('a'),AT(0,0,1,1),USE(?A)\n BUTTON('b'),AT(0,0,1,1),USE(?B)\n LIST,AT(0,0,1,1),USE(?L:Item:Edit)\n END\n",
+    "  RETURN(?A * 100 + ?B * 10 + ?l:item:EDIT)\n", "", 123).
+gap('local window: USE(Variable) declares ?Variable', "", "", "V LONG\nW WINDOW('w'),AT(0,0,10,10)\n PROMPT('v'),AT(0,0,1,1),USE(?P)\n ENTRY(@n3),AT(0,0,1,1),USE(V)\n END\n",
+    "  RETURN(?P * 10 + ?V)\n", "", 12).
+gap('local window passed to a WINDOW parameter', "", "    P(WINDOW w),LONG\n", "W WINDOW('w'),AT(0,0,10,10)\n BUTTON('a'),AT(0,0,1,1),USE(?A)\n END\n",
+    "  RETURN(P(W))\n", "P PROCEDURE(WINDOW w)\n  CODE\n  RETURN(7)\n", 7).
+gap('global window passed to a WINDOW parameter', "W WINDOW('w'),AT(0,0,10,10)\n BUTTON('a'),AT(0,0,1,1),USE(?A)\n END\n", "    P(WINDOW w),LONG\n", "",
+    "  RETURN(P(W))\n", "P PROCEDURE(WINDOW w)\n  CODE\n  RETURN(8)\n", 8).
+gap('a constant is found whatever its case', "Color:Made EQUATE(15)\n", "", "",
+    "  RETURN(COLOR:MADE)\n", "", 15).

@@ -5,3 +5,5 @@ EXPORTS
   OLCalcBtn
   OLClearBtn
   OLGetVar
+  OLFieldOfControl
+  OLTitleForm

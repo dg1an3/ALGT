@@ -24,3 +24,5 @@ EXPORTS
   RLClearEchoes
   RLSetEcho
   RLStormSector
+  RLParamOfControl
+  RLTitleForm

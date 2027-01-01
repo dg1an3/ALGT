@@ -289,9 +289,14 @@ builtin_call('SUB', [StrExpr, PosExpr, LenExpr], StateIn, StateIn, Result) :-
 % until SETTODAY(date) / SETCLOCK(time) set them, as they set the system clock in Clarion.
 % The clock does not advance by itself.
 builtin_call('TODAY', [], StateIn, StateIn, D) :-
-    ( get_var('$system'(today), StateIn, D) -> true ; D = 80000 ).
+    system_setting(today, 80000, StateIn, D).
 builtin_call('CLOCK', [], StateIn, StateIn, T) :-
-    ( get_var('$system'(clock), StateIn, T) -> true ; T = 0 ).
+    system_setting(clock, 0, StateIn, T).
+% A setting not yet made is normal, so it is read without get_var's error report
+system_setting(Name, Default, State, Value) :-
+    get_vars(State, Vars),
+    ( memberchk(var('$system'(Name), Value0), Vars) -> Value = Value0 ; Value = Default ).
+
 builtin_call('SETTODAY', [A], StateIn, StateOut, none) :-
     eval_expr(A, StateIn, V), D is integer(V), set_var('$system'(today), D, StateIn, StateOut).
 builtin_call('SETCLOCK', [A], StateIn, StateOut, none) :-

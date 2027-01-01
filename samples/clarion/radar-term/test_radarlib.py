@@ -294,6 +294,12 @@ def main():
     check("PointRangeKm(30, 40) = 50", lib.RLPointRangeKm(30, 40) == 50)
     check("PointRangeKm(1, 1) = 1", lib.RLPointRangeKm(1, 1) == 1)
 
+    # --- Settings form ---
+    print("Test: Settings form")
+    for control, want in [(2, 1), (4, 2), (6, 3), (1, 0)]:
+        check(f"control {control} edits parameter {want}", lib.RLParamOfControl(control) == want)
+    check("RLTitleForm(7) titles 'Scan tilt 7'", lib.RLTitleForm(7) == 11)
+
     # --- Close ---
     print("Test: Close")
     ret = lib.RLClose()

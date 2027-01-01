@@ -1,6 +1,9 @@
   MEMBER()
 
   MAP
+    OLFieldOfControl(LONG pControl),LONG,C,NAME('OLFieldOfControl'),EXPORT
+    OLTitleForm(LONG pShiftMm),LONG,C,NAME('OLTitleForm'),EXPORT
+    TitleLength(WINDOW pForm, LONG pShiftMm),LONG
     OLInit(),LONG,C,NAME('OLInit'),EXPORT
     OLSetField(LONG id, LONG val),LONG,C,NAME('OLSetField'),EXPORT
     OLCalcBtn(),LONG,C,NAME('OLCalcBtn'),EXPORT
@@ -141,3 +144,44 @@ x1 LONG
     x1 = (x + n / x) / 2
   END
   RETURN x
+
+! The variable ID (as for OLSetField) that an entry-form control edits, or 0.
+! ACCEPTED() and FIELD() report these control numbers in an ACCEPT loop.
+OLFieldOfControl PROCEDURE(LONG pControl)
+FormAP       LONG
+FormSI       LONG
+FormLR       LONG
+EntryForm    WINDOW('Shifts'),AT(,,180,80)
+               PROMPT('Ant/Post'),AT(5,5),USE(?APPrompt)
+               ENTRY(@n4),AT(60,5,40,10),USE(FormAP)
+               PROMPT('Sup/Inf'),AT(5,20),USE(?SIPrompt)
+               ENTRY(@n4),AT(60,20,40,10),USE(FormSI)
+               PROMPT('Left/Right'),AT(5,35),USE(?LRPrompt)
+               ENTRY(@n4),AT(60,35,40,10),USE(FormLR)
+             END
+  CODE
+  CASE pControl
+  OF ?FormAP
+    RETURN 1
+  OF ?FormSI
+    RETURN 3
+  OF ?FORMLR                    ! names are case-insensitive
+    RETURN 5
+  END
+  RETURN 0
+
+! Titles the shift form and returns the length of the title it shows.
+OLTitleForm PROCEDURE(LONG pShiftMm)
+TitleForm    WINDOW('Shifts'),AT(,,180,40)
+             END
+Length       LONG
+  CODE
+  OPEN(TitleForm)
+  Length = TitleLength(TitleForm, pShiftMm)
+  CLOSE(TitleForm)
+  RETURN Length
+
+TitleLength PROCEDURE(WINDOW pForm, LONG pShiftMm)
+  CODE
+  pForm{PROP:Text} = 'Shift ' & pShiftMm & ' mm'
+  RETURN LEN(CLIP(pForm{PROP:Text}))

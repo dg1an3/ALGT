@@ -131,6 +131,9 @@ StormQ    QUEUE(StormType),PRE(SQ)
           END
 
   MAP
+    RLParamOfControl(LONG pControl),LONG,C,NAME('RLParamOfControl'),EXPORT
+    RLTitleForm(LONG pTilt),LONG,C,NAME('RLTitleForm'),EXPORT
+    TitleLength(WINDOW pForm, LONG pTilt),LONG
     MODULE('kernel32')
       MemCopy(LONG dest, LONG src, LONG len),RAW,PASCAL,NAME('RtlMoveMemory')
     END
@@ -596,3 +599,44 @@ R LONG
     END
     If RLVipLevel(Q.Peak) > 0 Then ADD(Q, -Q.Peak, Q.Sector).
   END
+
+! The scan parameter a settings-form control edits: 1 tilt, 2 range, 3 gain,
+! or 0. ACCEPTED() and FIELD() report these control numbers in an ACCEPT loop.
+RLParamOfControl PROCEDURE(LONG pControl)
+FormTilt     LONG
+FormRange    LONG
+FormGain     LONG
+ParamForm    WINDOW('Scan'),AT(,,160,80)
+               PROMPT('Tilt'),AT(5,5),USE(?TiltPrompt)
+               ENTRY(@n2),AT(50,5,30,10),USE(FormTilt)
+               PROMPT('Range'),AT(5,20),USE(?RangePrompt)
+               ENTRY(@n2),AT(50,20,30,10),USE(FormRange)
+               PROMPT('Gain'),AT(5,35),USE(?GainPrompt)
+               ENTRY(@n2),AT(50,35,30,10),USE(FormGain)
+             END
+  CODE
+  CASE pControl
+  OF ?FormTilt
+    RETURN 1
+  OF ?FormRange
+    RETURN 2
+  OF ?FORMGAIN                  ! names are case-insensitive
+    RETURN 3
+  END
+  RETURN 0
+
+! Titles the scan form and returns the length of the title it shows.
+RLTitleForm PROCEDURE(LONG pTilt)
+TitleForm    WINDOW('Scan'),AT(,,160,40)
+             END
+Length       LONG
+  CODE
+  OPEN(TitleForm)
+  Length = TitleLength(TitleForm, pTilt)
+  CLOSE(TitleForm)
+  RETURN Length
+
+TitleLength PROCEDURE(WINDOW pForm, LONG pTilt)
+  CODE
+  pForm{PROP:Text} = 'Scan tilt ' & pTilt
+  RETURN LEN(CLIP(pForm{PROP:Text}))
