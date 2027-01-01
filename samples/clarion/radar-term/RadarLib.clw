@@ -130,9 +130,24 @@ Sector      LONG
 StormQ    QUEUE(StormType),PRE(SQ)
           END
 
+! Declaration forms that shared include files use
+Scan:Half       EQUATE(.5)                     ! no digit before the point
+Scan:Tag        EQUATE('LO' & 'HI')          ! a joined string constant
+Cut          ITEMIZE(1),PRE
+LO              EQUATE
+HI              EQUATE
+Again           EQUATE(Cut:LO)           ! names an earlier entry
+              END
+Scan:Id_T       EQUATE(LONG)
+Scan:Count_T    EQUATE(Scan:Id_T)              ! a type EQUATE of a type EQUATE
+Scan:Type       GROUP,TYPE
+Value           LONG
+              END
+
   MAP
     RLParamOfControl(LONG pControl),LONG,C,NAME('RLParamOfControl'),EXPORT
     RLEchoColumn(LONG pColumn, LONG pWidth),LONG,C,NAME('RLEchoColumn'),EXPORT
+    RLScanRecord(LONG pValue),LONG,C,NAME('RLScanRecord'),EXPORT
     RLTitleForm(LONG pTilt),LONG,C,NAME('RLTitleForm'),EXPORT
     TitleLength(WINDOW pForm, LONG pTilt),LONG
     MODULE('kernel32')
@@ -655,4 +670,35 @@ Result       LONG
   ?Echoes{PROPLIST:Width, pColumn} = pWidth
   Result = ?Echoes{PROPLIST:Width, pColumn} * 100 + LEN(CLIP(?Echoes{PROPLIST:Header, pColumn}))
   CLOSE(EchoList)
+  RETURN Result
+
+! Keeps pValue in a queue and returns, as digits: the value * 10000,
+! a sum of ITEMIZE entries * 1000, the joined string's length * 100,
+! half of it * 10, and 1 for a new reference field being NULL.
+RLScanRecord PROCEDURE(LONG pValue)
+Wrapped      USHORT
+Count        Scan:Count_T
+Half         REAL
+Result       LONG
+Held         GROUP,PRE(HL)
+               GROUP(Scan:Type).
+             END
+Kept         QUEUE(),PRE(KP)
+               LIKE(Scan:Type)
+Source         &LONG
+             END
+  CODE
+  FREE(Kept)
+  Wrapped = 65536 + pValue                 ! wraps at 16 bits
+  CLEAR(Kept)
+  KP:Value = Wrapped
+  ADD(Kept)
+  CLEAR(Kept)
+  GET(Kept, 1)
+  HL:Value = Cut:Again + Cut:HI
+  Count = LEN(Scan:Tag)
+  Half = Scan:Half * Count
+  Result = KP:Value * 10000 + HL:Value * 1000 + Count * 100 + Half * 10
+  IF KP:Source &= NULL THEN Result += 1.
+  FREE(Kept)
   RETURN Result

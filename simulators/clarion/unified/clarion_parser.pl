@@ -300,9 +300,18 @@ expand_dim_list([F0|Fs0], [F|Fs]) :- expand_dims(F0, F), expand_dim_list(Fs0, Fs
 %% Type aliases: Name EQUATE(Type). A variable, local or field declared with Name has Type.
 %% ==========================================================================
 resolve_type_aliases(AST0, AST) :-
-    findall(U-T, ( sub_term(E, AST0), compound(E), E = equate(N, type_alias(T)), upcase_atom(N, U) ), Aliases),
+    findall(U-T, ( sub_term(E, AST0), compound(E), E = equate(N, type_alias(T)), upcase_atom(N, U) ), Direct),
+    findall(U-M, ( sub_term(E, AST0), compound(E), E = equate(N, const(var(M0))), atom(M0),
+                   upcase_atom(N, U), upcase_atom(M0, M) ), Names),
+    chained_aliases(Names, Direct, Aliases),
     alias_rewrite(AST0, Aliases, AST).
+% HWND EQUATE(HANDLE), where HANDLE EQUATE(LONG): an alias of an alias is one too
+chained_aliases(Names, Known, All) :-
+    select(U-M, Names, Rest), memberchk(M-T, Known), !,
+    chained_aliases(Rest, [U-T|Known], All).
+chained_aliases(_, All, All).
 alias_rewrite(T, _, T) :- \+ compound(T), !.
+alias_rewrite(equate(N, const(var(_))), Al, equate(N, type_alias(T))) :- alias_type(N, Al, T), !.
 alias_rewrite(global_instance(X, C), Al, global(X, T, 0)) :- alias_type(C, Al, T), !.
 alias_rewrite(instance_var(X, C), Al, local(X, T, 0)) :- alias_type(C, Al, T), !.
 alias_rewrite(field(X, alias_ref(C)), Al, field(X, T)) :- !,
@@ -435,6 +444,8 @@ resolve_terms([A0|As0], Env, [A|As]) :- resolve_term(A0, Env, A), resolve_terms(
 
 const_value(lit(V), _, V) :- !.
 const_value(var(Name), Env, V) :- memberchk(Name-V0, Env), !, V = V0.
+const_value(var(Name), Env, V) :-               % names are case-insensitive
+    upcase_atom(Name, U), member(N-V0, Env), upcase_atom(N, U), !, V = V0.
 const_value(var(Name), _, V) :- upcase_atom(Name, U), memberchk(U-V0, ['TRUE'-1, 'FALSE'-0]), !, V = V0.
 % SIZE(x) of a declared variable or field of fixed size
 const_value(call(F, [var(Name)]), _, V) :-
@@ -550,6 +561,7 @@ top_decl_item(Queue) -->
 
 % QUEUE(Type) / GROUP(Type): the base type's fields come first (see resolve_types/2)
 type_base(Base) --> "(", ws, callable_name(Base), ws, ")", !.
+type_base(none) --> "(", ws, ")", !.     % QUEUE() is a plain QUEUE
 type_base(none) --> [].
 
 % Markers in the field list, removed by resolve_types/2:
@@ -643,13 +655,14 @@ itemize_pre(_, none) --> [].
 
 itemize_entry(entry(Name, Value)) -->
     equate_label(Name), ws, kw("EQUATE"), ws,
-    ( "(", ws, number(Value), ws, ")" ; { Value = auto } ), ws.
+    ( "(", ws, const_num(Value), ws, ")" ; { Value = auto } ), ws.
 
 itemize_equates([], _, _, []).
 itemize_equates([entry(N0, V0)|Es], Next, Prefix, [equate(N, V)|Eqs]) :-
     ( V0 == auto -> V = Next ; V = V0 ),
     ( Prefix == none -> N = N0 ; atomic_list_concat([Prefix, ':', N0], N) ),
-    Next1 is V + 1,
+    % a value that names another equate is numbered once it is resolved
+    ( V = const(E) -> Next1 = const(add(E, lit(1))) ; number(V) -> Next1 is V + 1 ; Next1 = const(add(V, lit(1))) ),
     itemize_equates(Es, Next1, Prefix, Eqs).
 
 % EQUATE declaration: Name EQUATE(Value)
@@ -661,7 +674,7 @@ top_decl_item(equate(Name, Value)) -->
     equate_label(Name), ws, kw("EQUATE"), ws, !,
     "(", ws, equate_value(Value), ws, ")".
 
-equate_value(Value) --> "'", qchars(Cs0), "'", !, { string_lit_codes(Cs0, Cs), atom_codes(Value, Cs) }.
+equate_value(Value) --> "'", qchars(Cs0), "'", \+ ( ws, "&" ), !, { string_lit_codes(Cs0, Cs), atom_codes(Value, Cs) }.
 % A type alias (SIGNED EQUATE(SHORT)): kept as type_alias(Type); it gives no value.
 equate_value(type_alias(Type)) --> word(W), { downcase_atom(W, T0), equate_type_name(T0), equate_type_base(T0, Type) }, !.
 equate_value(Value) --> const_num(Value).
@@ -1108,6 +1121,11 @@ semis --> [].
 % Inline GROUP inside RECORD: Name GROUP[,OVER(x)][,PRE(x)] ... END
 % With both DIM(n) and OVER(x) it is an overlay: n elements laid over the bytes of x
 % (overlay_group/4, see resolve_overlays/2). Otherwise its fields are flattened.
+% GROUP(TypeName). with no label: as LIKE(TypeName) with no label
+field_decl(type_base(Base)) --> kw("GROUP"), ws, "(", ws, callable_name(Base), ws, ")", ws, end_or_dot, !.
+% A reference field (Name &Type): NULL until assigned with &=
+field_decl(field(Name, reference(Type))) -->
+    field_name(Name), ws, "&", ws, callable_name(Type), comma_attrs(field_attr, _).
 % Name GROUP(TypeName). inside a structure: the fields of a GROUP,TYPE, as LIKE(TypeName)
 field_decl(field(Name, like(Base, []))) -->
     field_name(Name), ws, kw("GROUP"), ws, "(", ws, callable_name(Base), ws, ")", ws, end_or_dot, !.
@@ -1128,6 +1146,8 @@ field_decl(field(Name, Type)) -->
     type(Type), ws, "(", ws, "?", callable_name(Eq), ws,
     ( "+", ws, ( number(_) ; callable_name(_) ), ws ; [] ), ")", !,
     { atom_concat('Unnamed_', Eq, Name) }.
+% LIKE(Type) with no label: the type's fields are members of this structure
+field_decl(type_base(Base)) --> kw("LIKE"), ws, "(", ws, callable_name(Base), ws, ")", !.
 field_decl(field(Name, like(Ref, Attrs))) --> field_name(Name), ws, like_decl(Ref, Attrs), !.
 field_decl(field_init(Name, string(Len), Init)) --> field_name(Name), ws, string_init(Len, Init), !, comma_attrs(field_attr, _).
 % Initial values (GROUP fields): field_init(Name, Type, Value)
@@ -1425,7 +1445,7 @@ local_attr(over(V)) --> kw("OVER"), ws, "(", ws, callable_name(V), ws, ")".
 
 is_builtin_type(Name) :-
     upcase_atom(Name, U),
-    member(U, ['LONG','ULONG','SHORT','BYTE','REAL','SREAL','DATE','TIME',
+    member(U, ['LONG','ULONG','SHORT','USHORT','BYTE','REAL','SREAL','DATE','TIME',
                'DECIMAL','PDECIMAL','CSTRING','PSTRING','STRING','BSTRING']).
 
 %% --- Procedure parameter list ---
@@ -1472,6 +1492,7 @@ param_type(T) --> type(T).
 type(long) --> kw("LONG").
 type(long) --> kw("BOOL").   % BOOL typedef (LONG)
 type(ulong) --> kw("ULONG").
+type(ushort) --> kw("USHORT").
 type(short) --> kw("SHORT").
 type(byte) --> kw("BYTE").
 type(real) --> kw("REAL").
@@ -2054,6 +2075,10 @@ float_number(N) -->
     digit(D), digits(Ds), ".", digit(F), digits(Fs), exponent(Es),
     { append([[D|Ds], [0'.,F|Fs], Es], AllCodes),
       number_codes(N, AllCodes) }.
+% .5: no digit before the point
+float_number(N) -->
+    ".", digit(F), digits(Fs), exponent(Es),
+    { append([[0'0, 0'., F|Fs], Es], AllCodes), number_codes(N, AllCodes) }.
 % 1E3: no decimal point
 float_number(N) -->
     digit(D), digits(Ds), exponent(Es), { Es \== [] },

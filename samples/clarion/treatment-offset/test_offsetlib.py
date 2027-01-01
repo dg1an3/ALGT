@@ -20,6 +20,7 @@ def main():
         ("OLTitleForm", 12, 11),      # 'Shift 12 mm'
     ]
     checks += [
+        ("OLShiftRecord", 3, 33421),
         ("OLShiftColumns", (1, 55), 1055020),   # column 1 set, column 2 as before
         ("OLShiftColumns", (2, 35), 1020035),
     ]

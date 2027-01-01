@@ -384,3 +384,9 @@ Tests: `test_form_gaps.pl`.
 Tests: `test_form_gaps.pl`.
 - `Target{PROP:x, i}`, `PROPLIST:x`, `PROPSTYLE:x` and sums (`PROPLIST:Width + PROPLIST:Group`) are kept as state, one value for each target, set of names and set of indexes. A read of one never assigned gives 0: the `FORMAT()` of a LIST is not read, and setting a group's width does not change its columns.
 - **Known difference:** `PROPLIST:Width + PROPLIST:Group` is stored like any other property, but compiled Clarion 11.1 does not read back the value assigned (a 170-wide LIST with one group gave 170 for every non-zero value). Do not rely on a group width read.
+
+### Declarations from shared include files
+Tests: `test_form_gaps.pl`.
+- `QUEUE()`, `LIKE(T)` and `GROUP(T).` with no label (T's fields become members), reference fields (`Name &Type`, NULL until `&=`), `.5`, `EQUATE('a' & 'b')`, ITEMIZE entries whose value names another equate, `USHORT`, and a type EQUATE of a type EQUATE.
+- Equate names in constant expressions ignore case.
+- **Not supported:** a `GROUP(T)` member in a `CLASS`, `GROUP(T),DIM(n)`, and a scalar `STRING ... OVER()` of another variable.

@@ -40,6 +40,7 @@ type_default(Type, Size, Value) :-
     text_type(Type), !,
     coerce(Type, Size, "", Value).
 type_default('REAL', _, 0.0) :- !.
+type_default('REFERENCE', _, null) :- !.
 type_default('SREAL', _, 0.0) :- !.
 type_default(_, _, 0).
 
