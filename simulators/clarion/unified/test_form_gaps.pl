@@ -309,3 +309,12 @@ gap('USHORT wraps at 16 bits', "", "", "U USHORT\nG GROUP,PRE(G)\nV USHORT\n END
     "  U = 65537\n  G:V = -1\n  RETURN(U * 100000 + G:V)\n", "", 165535).
 gap('a type EQUATE of a type EQUATE', "HANDLE EQUATE(LONG)\nHWND EQUATE(HANDLE)\nHDLG EQUATE(HWND)\n", "", "G GROUP,PRE(G)\nH HDLG\n END\n",
     "  G:H = 7\n  RETURN(G:H)\n", "", 7).
+gap('DISABLE and ENABLE of one control and of a range', "", "",
+    "W WINDOW('t'),AT(,,90,90)\n BUTTON('a'),AT(1,1),USE(?A)\n BUTTON('b'),AT(1,20),USE(?B)\n BUTTON('c'),AT(1,40),USE(?C)\n END\n",
+    "  OPEN(W)\n  DISABLE(?A, ?C)\n  ENABLE(?B)\n  RETURN(?A{PROP:Disable} * 100 + ?B{PROP:Disable} * 10 + ?C{PROP:Disable})\n", "", 101).
+gap('HIDE and UNHIDE of a range, by equate or number', "", "",
+    "W WINDOW('t'),AT(,,90,90)\n BUTTON('a'),AT(1,1),USE(?A)\n BUTTON('b'),AT(1,20),USE(?B)\n BUTTON('c'),AT(1,40),USE(?C)\n END\nN LONG\n",
+    "  OPEN(W)\n  HIDE(?C, ?A)\n  N = ?B\n  UNHIDE(N)\n  RETURN(?A{PROP:Hide} * 100 + ?B{PROP:Hide} * 10 + ?C{PROP:Hide})\n", "", 101).
+gap('GET a QUEUE entry by several fields', "", "",
+    "Q QUEUE,PRE(Q)\nA LONG\nB LONG\nC LONG\nV LONG\n END\nR LONG\n",
+    "  Q:A = 1\n  Q:B = 1\n  Q:C = 1\n  Q:V = 5\n  ADD(Q)\n  Q:B = 2\n  Q:V = 7\n  ADD(Q)\n  CLEAR(Q)\n  Q:A = 1\n  Q:B = 2\n  Q:C = 1\n  GET(Q, Q:A, Q:B, Q:C)\n  R = Q:V * 100\n  Q:C = 9\n  GET(Q, Q:A, Q:C)\n  IF ERRORCODE() THEN R += 1.\n  RETURN(R)\n", "", 701).

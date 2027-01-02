@@ -304,6 +304,9 @@ def main():
 
     check("RLScanRecord(7) = 73421", lib.RLScanRecord(7) == 73421)
 
+    check("RLLockTrack(1,2) = 111044", lib.RLLockTrack(1, 2) == 111044)
+    check("RLLockTrack(0,3) = 99", lib.RLLockTrack(0, 3) == 99)
+
     # --- Close ---
     print("Test: Close")
     ret = lib.RLClose()

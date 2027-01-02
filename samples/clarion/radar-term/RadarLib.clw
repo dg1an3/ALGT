@@ -148,6 +148,7 @@ Value           LONG
     RLParamOfControl(LONG pControl),LONG,C,NAME('RLParamOfControl'),EXPORT
     RLEchoColumn(LONG pColumn, LONG pWidth),LONG,C,NAME('RLEchoColumn'),EXPORT
     RLScanRecord(LONG pValue),LONG,C,NAME('RLScanRecord'),EXPORT
+    RLLockTrack(LONG pLocked, LONG pSlot),LONG,C,NAME('RLLockTrack'),EXPORT
     RLTitleForm(LONG pTilt),LONG,C,NAME('RLTitleForm'),EXPORT
     TitleLength(WINDOW pForm, LONG pTilt),LONG
     MODULE('kernel32')
@@ -701,4 +702,49 @@ Source         &LONG
   Result = KP:Value * 10000 + HL:Value * 1000 + Count * 100 + Half * 10
   IF KP:Source &= NULL THEN Result += 1.
   FREE(Kept)
+  RETURN Result
+
+! Shows only the controls that apply, then finds a row by two fields.
+! pLocked disables the edit buttons; the result's digits are: Accept and Delete
+! disabled, Delete hidden, and the value of the row Track=2, Scan=pSlot.
+RLLockTrack PROCEDURE(LONG pLocked, LONG pSlot)
+LockWin    WINDOW('Edit'),AT(,,160,60)
+               BUTTON('Accept'),AT(5,5),USE(?Accept)
+               BUTTON('Change'),AT(55,5),USE(?Change)
+               BUTTON('Delete'),AT(105,5),USE(?Delete)
+             END
+Plots        QUEUE,PRE(R)
+Track           LONG
+Scan          LONG
+Range          LONG
+             END
+Row          LONG
+Result       LONG
+  CODE
+  FREE(Plots)
+  LOOP Row = 1 TO 4
+    R:Track = INT((Row + 1) / 2)
+    R:Scan = 2 - Row % 2
+    R:Range = Row * 11
+    ADD(Plots)
+  .
+  OPEN(LockWin)
+  IF pLocked
+    DISABLE(?Accept, ?Delete)
+    HIDE(?Delete)
+  ELSE
+    DISABLE(?Accept, ?Delete)
+    ENABLE(?Accept, ?Delete)
+    HIDE(?Change, ?Delete)
+    UNHIDE(?Change, ?Delete)
+  .
+  CLEAR(Plots)
+  R:Track = 2
+  R:Scan = pSlot
+  GET(Plots, R:Track, R:Scan)
+  IF ERRORCODE() THEN R:Range = 99.
+  Result = ?Accept{PROP:Disable} * 100000 + ?Delete{PROP:Disable} * 10000 |
+         + ?Delete{PROP:Hide} * 1000 + R:Range
+  CLOSE(LockWin)
+  FREE(Plots)
   RETURN Result
