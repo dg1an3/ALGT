@@ -108,6 +108,11 @@ FEATURES = [
     ('ITEMIZE entry naming another', r'(?ms)\bITEMIZE\b(?:(?!^\s*END\b).)*?\bEQUATE\s*\(\s*[A-Za-z]', (), {}),
     ('Type EQUATE of a type EQUATE', r'\bEQUATE\s*\(\s*[\w:]+_T\s*\)', (), {}),
     ('USHORT', r'\bUSHORT\b', (), {}),
+    ('DISABLE a range of controls', r'\bDISABLE\s*\([^()\n]*,', ('DISABLE',), {}),
+    ('ENABLE a range of controls', r'\bENABLE\s*\([^()\n]*,', ('ENABLE',), {}),
+    ('HIDE', r'(?<![\w:{])HIDE\s*\(', ('HIDE',), {}),
+    ('UNHIDE', r'\bUNHIDE\s*\(', ('UNHIDE',), {}),
+    ('GET a QUEUE by several fields', r'\bGET\s*\(\s*\w+\s*,\s*[\w:]+\s*,', (), {}),
     ('WINDOW parameter', r'[(,]\s*WINDOW\s+\w', (), {}),
     # --- Types ---
     ('REAL', r'\bREAL\b', (), {}),

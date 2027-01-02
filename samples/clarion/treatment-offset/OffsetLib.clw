@@ -18,6 +18,7 @@ Value           LONG
     OLFieldOfControl(LONG pControl),LONG,C,NAME('OLFieldOfControl'),EXPORT
     OLShiftColumns(LONG pColumn, LONG pWidth),LONG,C,NAME('OLShiftColumns'),EXPORT
     OLShiftRecord(LONG pValue),LONG,C,NAME('OLShiftRecord'),EXPORT
+    OLLockShift(LONG pLocked, LONG pSlot),LONG,C,NAME('OLLockShift'),EXPORT
     OLTitleForm(LONG pShiftMm),LONG,C,NAME('OLTitleForm'),EXPORT
     TitleLength(WINDOW pForm, LONG pShiftMm),LONG
     OLInit(),LONG,C,NAME('OLInit'),EXPORT
@@ -249,4 +250,49 @@ Source         &LONG
   Result = KP:Value * 10000 + HL:Value * 1000 + Count * 100 + Half * 10
   IF KP:Source &= NULL THEN Result += 1.
   FREE(Kept)
+  RETURN Result
+
+! Shows only the controls that apply, then finds a row by two fields.
+! pLocked disables the edit buttons; the result's digits are: Accept and Delete
+! disabled, Delete hidden, and the value of the row Course=2, Slot=pSlot.
+OLLockShift PROCEDURE(LONG pLocked, LONG pSlot)
+LockWin    WINDOW('Edit'),AT(,,160,60)
+               BUTTON('Accept'),AT(5,5),USE(?Accept)
+               BUTTON('Change'),AT(55,5),USE(?Change)
+               BUTTON('Delete'),AT(105,5),USE(?Delete)
+             END
+Shifts        QUEUE,PRE(R)
+Course           LONG
+Slot          LONG
+Shift          LONG
+             END
+Row          LONG
+Result       LONG
+  CODE
+  FREE(Shifts)
+  LOOP Row = 1 TO 4
+    R:Course = INT((Row + 1) / 2)
+    R:Slot = 2 - Row % 2
+    R:Shift = Row * 11
+    ADD(Shifts)
+  .
+  OPEN(LockWin)
+  IF pLocked
+    DISABLE(?Accept, ?Delete)
+    HIDE(?Delete)
+  ELSE
+    DISABLE(?Accept, ?Delete)
+    ENABLE(?Accept, ?Delete)
+    HIDE(?Change, ?Delete)
+    UNHIDE(?Change, ?Delete)
+  .
+  CLEAR(Shifts)
+  R:Course = 2
+  R:Slot = pSlot
+  GET(Shifts, R:Course, R:Slot)
+  IF ERRORCODE() THEN R:Shift = 99.
+  Result = ?Accept{PROP:Disable} * 100000 + ?Delete{PROP:Disable} * 10000 |
+         + ?Delete{PROP:Hide} * 1000 + R:Shift
+  CLOSE(LockWin)
+  FREE(Shifts)
   RETURN Result

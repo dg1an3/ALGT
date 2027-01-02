@@ -390,3 +390,8 @@ Tests: `test_form_gaps.pl`.
 - `QUEUE()`, `LIKE(T)` and `GROUP(T).` with no label (T's fields become members), reference fields (`Name &Type`, NULL until `&=`), `.5`, `EQUATE('a' & 'b')`, ITEMIZE entries whose value names another equate, `USHORT`, and a type EQUATE of a type EQUATE.
 - Equate names in constant expressions ignore case.
 - **Not supported:** a `GROUP(T)` member in a `CLASS`, `GROUP(T),DIM(n)`, and a scalar `STRING ... OVER()` of another variable.
+
+### Control state and multi-field GET
+Tests: `test_form_gaps.pl`.
+- `DISABLE`, `ENABLE`, `HIDE` and `UNHIDE` set `PROP:Disable` / `PROP:Hide` on a control, or on the controls declared from the first to the last. Controls do not inherit the state of a structure that contains them, and the `DISABLE`/`HIDE` declaration attributes are not reflected.
+- `GET(Queue, Field1, Field2, ...)` finds the first entry equal in every field.

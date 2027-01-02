@@ -191,7 +191,10 @@ init_globals([_|Rest], StateIn, StateOut) :-
 % The label is a value, so a window can be passed to a WINDOW parameter.
 declare_window(Name, Controls, StateIn, StateOut) :-
     set_var(Name, window(Name), StateIn, State1),
-    assign_equates(Controls, 1, State1, StateOut).
+    % declaration order, for DISABLE(first, last) and its relatives
+    findall(Eq, ( member(C, Controls), control_equate_name(C, Eq) ), Order),
+    set_var(window_controls(Name), Order, State1, State2),
+    assign_equates(Controls, 1, State2, StateOut).
 
 assign_equates([], _, State, State).
 assign_equates([Control|Cs], N, StateIn, StateOut) :-

@@ -502,6 +502,37 @@ builtin_call('PROPGET__', [string(T), string(P)|IndexArgs], StateIn, StateIn, Va
     get_vars(StateIn, Vars),
     ( memberchk(var(Key, V0), Vars) -> Value = V0 ; Value = 0 ).
 
+control_state(Op, First, Rest, StateIn, StateOut) :-
+    control_state_op(Op, Prop, Value),
+    ( Rest == [] -> Last = First ; Rest = [Last] ),
+    controls_in_range(First, Last, StateIn, Names),
+    foldl([N, S0, S]>>( prop_key(N, Prop, [], S0, Key), set_var(Key, Value, S0, S) ),
+          Names, StateIn, StateOut).
+
+control_state_op('DISABLE', 'DISABLE', 1).
+control_state_op('ENABLE',  'DISABLE', 0).
+control_state_op('HIDE',    'HIDE', 1).
+control_state_op('UNHIDE',  'HIDE', 0).
+
+% A control is given by its equate (?Name) or by its number. Range ends in
+% either order; a control no window declares affects nothing.
+controls_in_range(First, Last, State, Names) :-
+    get_vars(State, Vars),
+    (   member(var(window_controls(_), Order), Vars),
+        control_position(First, Order, State, I),
+        control_position(Last, Order, State, J)
+    ->  Lo is min(I, J), Hi is max(I, J),
+        findall(N, ( between(Lo, Hi, K), nth1(K, Order, N) ), Names)
+    ;   First = control_ref(Name), Last == First
+    ->  Names = [Name]
+    ;   Names = []
+    ).
+
+control_position(control_ref(Name), Order, _, I) :- !,
+    upcase_atom(Name, U), nth1(I, Order, N), upcase_atom(N, U), !.
+control_position(Expr, Order, State, I) :-
+    eval_expr(Expr, State, I), integer(I), nth1(I, Order, _).
+
 prop_key(T, P, IndexArgs, State, Key) :-
     upcase_atom(T, UT), upcase_atom(P, UP),
     maplist([Arg, Index]>>( eval_expr(Arg, State, V),
@@ -825,6 +856,25 @@ specs_order([Spec|Specs], A, B, Order) :-
     compare_values(O, VA, VB),
     ( O == (=) -> specs_order(Specs, A, B, Order) ; Order = O ).
 
+% GET(queue, field1, field2, ...) - first entry that equals the buffer in every field
+builtin_call('GET', [var(QueueName), var(R1), var(R2)|More], StateIn, StateOut, none) :-
+    is_queue(QueueName, StateIn), !,
+    open_file(QueueName, StateIn, FileState, _),
+    FileState = file_state(_, _, _, Fields, Records, Buffer, _, _),
+    (   maplist(queue_field_index(QueueName, FileState, Fields), [var(R1), var(R2)|More], Indexes)
+    ->  (   nth0(Pos, Records, Record),
+            forall(member(I, Indexes),
+                   ( nth0(I, Record, V), nth0(I, Buffer, W), compare_values(=, V, W) ))
+        ->  current_record(Pos, QueueName, FileState, StateIn, StateOut)
+        ;   set_error(30, StateIn, StateOut)
+        )
+    ;   set_error(47, StateIn, StateOut)
+    ).
+
+queue_field_index(QueueName, FileState, Fields, var(Ref), Index) :-
+    queue_field(Ref, QueueName, FileState, Field),
+    nth0(Index, Fields, field(Field, _, _)), !.
+
 % GET(file, key) - Get record by key (dispatches to storage backend)
 % GET(queue, field) - Get queue entry matching a field
 % GET(file/queue, pointer) - Get record by 1-based position
@@ -1084,9 +1134,16 @@ builtin_call('MAXIMUM', [var(Name), DimExpr], StateIn, StateIn, Max) :-
     ;   throw(error(unknown_maximum(Name, Dim), context('MAXIMUM', 'Dimension of this array is not known')))
     ).
 
-% ENABLE/DISABLE - Control visibility (no-op in headless simulation)
-builtin_call('ENABLE', [_], StateIn, StateIn, none).
-builtin_call('DISABLE', [_], StateIn, StateIn, none).
+% DISABLE/ENABLE/HIDE/UNHIDE(first[, last]) set PROP:Disable or PROP:Hide on one
+% control, or on the controls declared from first to last.
+builtin_call('DISABLE', [First|Rest], StateIn, StateOut, none) :-
+    control_state('DISABLE', First, Rest, StateIn, StateOut).
+builtin_call('ENABLE', [First|Rest], StateIn, StateOut, none) :-
+    control_state('ENABLE', First, Rest, StateIn, StateOut).
+builtin_call('HIDE', [First|Rest], StateIn, StateOut, none) :-
+    control_state('HIDE', First, Rest, StateIn, StateOut).
+builtin_call('UNHIDE', [First|Rest], StateIn, StateOut, none) :-
+    control_state('UNHIDE', First, Rest, StateIn, StateOut).
 
 %------------------------------------------------------------
 % Event Phase Management
